@@ -1,5 +1,5 @@
 /* =========================================================================
-   Sổ chung — selftest.js (Bản v4 · APP_VERSION = 11)
+   Sổ chung — selftest.js (Bản v6 MAX · APP_VERSION = 13)
    Chỉ tải động trên trình duyệt khi URL có ?selftest=1, hoặc chạy trực tiếp
    bằng Node.js: TZ=Asia/Ho_Chi_Minh node selftest.js
    Hoàn toàn cô lập bằng Mock Store trong bộ nhớ — KHÔNG đụng dữ liệu thật.
@@ -28,7 +28,7 @@
         if (!domEls[id]){
           domEls[id] = {
             id, value:'', innerHTML:'', textContent:'', style:{},
-            classList:{ add(){}, remove(){}, contains(){ return false; } },
+            classList:{ add(){}, remove(){}, toggle(){}, contains(){ return false; } },
             setAttribute(){}, removeAttribute(){}, getAttribute(){ return null; },
             addEventListener(){}, focus(){}
           };
@@ -530,13 +530,138 @@
     assert(caught, 'Phải kết thúc đúng hạn khi mất mạng');
   });
 
+  /* =======================================================================
+     12.1. BỘ TEST NÂNG CẤP GIAO DIỆN & TIỆN ÍCH THÔNG MINH V5 (6 KỊCH BẢN)
+     ======================================================================= */
+
+  await test('12.1-1', 'APP_VERSION = 13 & fmtInputNum định dạng chuẩn dấu chấm phân cách nghìn', () => {
+    assert(T.APP_VERSION === 13, `APP_VERSION phải là 13, nhận được ${T.APP_VERSION}`);
+    assert(T.fmtInputNum(0) === '', '0 -> rỗng');
+    assert(T.fmtInputNum(-5000) === '', 'số âm -> rỗng');
+    assert(T.fmtInputNum(50000) === '50.000', '50000 -> 50.000');
+    assert(T.fmtInputNum(12500000) === '12.500.000', '12500000 -> 12.500.000');
+  });
+
+  await test('12.1-2', 'quickAmountSuggestions gợi ý mệnh giá động và tỷ lệ trả nợ an toàn', () => {
+    const emptyPresets = T.quickAmountSuggestions('');
+    assert(emptyPresets.length === 4 && emptyPresets[0].val === 50000, 'Ô trống gợi ý 50k..500k');
+    const dyn35 = T.quickAmountSuggestions('35');
+    assert(dyn35.some(x => x.val === 35000) && dyn35.some(x => x.val === 350000), 'Gõ 35 gợi ý 35.000 và 350.000');
+    const capped = T.quickAmountSuggestions('', 120000);
+    assert(capped.every(x => x.val <= 120000) && capped[capped.length - 1].val === 120000, 'Gợi ý theo trần nợ còn lại');
+  });
+
+  await test('12.1-3', 'evalPasswordStrength chấm điểm chính xác độ mạnh mật khẩu', () => {
+    assert(T.evalPasswordStrength('', 'duy').level === 0, 'Rỗng -> level 0');
+    assert(T.evalPasswordStrength('12345', 'duy').level === 1, 'Ngắn < 8 ký tự -> level 1');
+    assert(T.evalPasswordStrength('12345678', 'duy').level === 1, 'Mật khẩu phổ biến -> level 1');
+    assert(T.evalPasswordStrength('duyduyduy', 'duyduyduy').level === 1, 'Trùng username -> level 1');
+    assert(T.evalPasswordStrength('abcdefgh', 'duy').level === 2, '8 chữ thường -> level 2');
+    assert(T.evalPasswordStrength('MatKhau@2026!', 'duy').level === 4, '12+ ký tự đủ chữ hoa/thường/số/ký hiệu -> level 4');
+  });
+
+  await test('12.1-4', 'svgLine tách màu chính xác qua vạch 0 ₫ bằng linearGradient & gắn tooltip', () => {
+    const svg = T.svgLine([
+      { month:'2026-01', label:'T1', value:-120000 },
+      { month:'2026-02', label:'T2', value:85000 },
+      { month:'2026-03', label:'T3', value:-30000 }
+    ]);
+    assert(svg.includes('<linearGradient') && svg.includes('var(--credit)') && svg.includes('var(--debit)'), 'Phải có linearGradient tách màu âm/dương');
+    assert(svg.includes('data-tip-l=') && svg.includes('class="chart-tip"'), 'Phải có thuộc tính tương tác chạm/di chuột');
+  });
+
+  await test('12.1-5', 'csvCell mã hoá dấu nháy kép và chặn hoàn toàn CSV Formula Injection', () => {
+    assert(T.csvCell('=SUM(A1:A5)') === `"'=SUM(A1:A5)"`, 'Chặn công thức bắt đầu bằng =');
+    assert(T.csvCell('+100000') === `"'+100000"`, 'Chặn công thức bắt đầu bằng +');
+    assert(T.csvCell('-50000') === `"'-50000"`, 'Chặn công thức bắt đầu bằng -');
+    assert(T.csvCell('@cmd') === `"'@cmd"`, 'Chặn công thức bắt đầu bằng @');
+    assert(T.csvCell('Ăn "lẩu"\ntối') === `"Ăn ""lẩu"" tối"`, 'Escape ngoặc kép và xuống dòng');
+  });
+
+  await test('12.1-6', 'Bộ lọc giao dịch mở rộng (Danh mục, Tháng, Đang báo sai) bảo toàn dữ liệu cũ', () => {
+    const mock = createMockAdapter({
+      users: { duy:{username:'duy',name:'Duy',role:'ADMIN'}, nguyen:{username:'nguyen',name:'Nguyen',role:'USER'} },
+      friendships: { duy_nguyen:{user_a:'duy',user_b:'nguyen',status:'ACCEPTED'} },
+      txns: {
+        t1: { title:'Phở bò', category:'Food', amount:100000, paid_by:'duy', date:'2026-03-10', repaid:0 },
+        t2: { title:'Taxi sân bay', category:'Transport', amount:250000, paid_by:'nguyen', date:'2026-04-02', repaid:0, disputed_by:'duy' }
+      },
+      settlements: {}
+    });
+    T.Store.db = mock;
+    mock.sync();
+    T.setTestContext({ me: T.Data.usersById.duy, peer: 'nguyen', uiFilter: { status:'ALL', q:'', sort:'new', cat:'Food', txnMonth:'ALL' } });
+    assert(T.getFilteredMyTxns().length === 1 && T.getFilteredMyTxns()[0].id === 't1', 'Lọc theo danh mục Food');
+    T.setTestContext({ uiFilter: { cat:'DISPUTED' } });
+    assert(T.getFilteredMyTxns().length === 1 && T.getFilteredMyTxns()[0].id === 't2', 'Lọc khoản Đang báo sai');
+    T.setTestContext({ uiFilter: { cat:'ALL', txnMonth:'2026-03' } });
+    assert(T.getFilteredMyTxns().length === 1 && T.getFilteredMyTxns()[0].id === 't1', 'Lọc theo tháng 2026-03');
+    T.resetTxnFilters();
+    assert(T.getFilteredMyTxns().length === 2, 'resetTxnFilters khôi phục toàn bộ danh sách');
+  });
+
+  /* =======================================================================
+     13.1. BỘ TEST GIAO DIỆN THÂN THIỆN MAX V6 (5 KỊCH BẢN)
+     ======================================================================= */
+
+  await test('13.1-1', 'guessCategoryFromTitle tự động nhận diện chuẩn 7 mã danh mục tiếng Việt', () => {
+    assert(T.guessCategoryFromTitle('Phở bò tái lăn') === 'Food', 'Phở bò -> Food');
+    assert(T.guessCategoryFromTitle('Trà sữa Phúc Long') === 'Drinks', 'Trà sữa -> Drinks');
+    assert(T.guessCategoryFromTitle('Grab đi sân bay') === 'Transport', 'Grab -> Transport');
+    assert(T.guessCategoryFromTitle('Mua vé xe khách') === 'Transport', 'Vé xe -> Transport');
+    assert(T.guessCategoryFromTitle('Đóng tiền điện tháng 4') === 'Bills', 'Tiền điện -> Bills');
+    assert(T.guessCategoryFromTitle('Vé xem phim CGV') === 'Entertainment', 'Vé xem phim CGV -> Entertainment (không nhầm với vé xe)');
+    assert(T.guessCategoryFromTitle('Đặt đơn Shopee') === 'Shopping', 'Shopee -> Shopping');
+    assert(T.guessCategoryFromTitle('Khoản chung xyz') === null, 'Không rõ -> null (không đoán bừa)');
+  });
+
+  await test('13.1-2', 'Bảo toàn 100% tập 7 mã danh mục gốc & ánh xạ đủ biểu tượng CAT_IC', () => {
+    const expected = ['Food','Drinks','Transport','Entertainment','Shopping','Bills','Other'];
+    assert(JSON.stringify(T.CATEGORIES) === JSON.stringify(expected), 'CATEGORIES không được thay đổi');
+    for (const c of expected){
+      assert(typeof T.CAT_IC[c] === 'string' && T.CAT_IC[c].startsWith('ic-cat-'), `Thiếu icon cho ${c}`);
+    }
+  });
+
+  await test('13.1-3', 'relativeISODate tính đúng Hôm nay / Hôm qua / Hôm kia qua ranh giới đầu tháng', () => {
+    const ref = new Date(2026, 3, 1, 12, 0, 0); // 2026-04-01 trưa theo giờ địa phương
+    assert(T.relativeISODate(0, ref) === '2026-04-01', 'offset 0 -> 2026-04-01');
+    assert(T.relativeISODate(-1, ref) === '2026-03-31', 'offset -1 lùi sang tháng 3 -> 2026-03-31');
+    assert(T.relativeISODate(-2, ref) === '2026-03-30', 'offset -2 -> 2026-03-30');
+  });
+
+  await test('13.1-4', 'Command Palette (renderCommandListHTML) lọc chính xác và chống XSS tuyệt đối', () => {
+    const mock = createMockAdapter({
+      users: { duy:{username:'duy',name:'Duy',role:'ADMIN'}, nguyen:{username:'nguyen',name:'Nguyen <img src=x onerror=alert(1)>',role:'USER'} },
+      friendships: { duy_nguyen:{user_a:'duy',user_b:'nguyen',status:'ACCEPTED'} },
+      txns: {
+        tx1: { title:'Cà phê <script>alert(1)</script>', category:'Drinks', amount:65000, paid_by:'duy', date:'2026-04-01', repaid:0 }
+      },
+      settlements: {}
+    });
+    T.Store.db = mock;
+    mock.sync();
+    T.setTestContext({ me: T.Data.usersById.duy, peer: 'nguyen' });
+    const htmlAll = T.renderCommandListHTML('');
+    assert(!htmlAll.includes('<script>') && !htmlAll.includes('<img'), 'HTML của Command Palette phải escape toàn bộ ký tự nguy hiểm');
+    const htmlCoffee = T.renderCommandListHTML('ca phe');
+    assert(htmlCoffee.includes('65.000 ₫'), 'Tìm kiếm không dấu trong Command Palette phải khớp giao dịch');
+  });
+
+  await test('13.1-5', 'Mọi hành động UI mới trong V6 đều đã đăng ký trong bảng uỷ quyền ACTIONS', () => {
+    const reqActs = ['pickQuickDate','selectCategoryPill','clearTxnSearch','togglePrivacyMode','openCommandPalette','runCmdItem'];
+    for (const k of reqActs){
+      assert(typeof T.ACTIONS[k] === 'function', `Thiếu đăng ký action: ${k}`);
+    }
+  });
+
   // Khôi phục Store.db gốc nếu đang chạy trên trình duyệt
   T.Store.db = origDb;
 
   const passed = results.filter(r => r.status === 'PASS').length;
   const failed = results.filter(r => r.status === 'FAIL').length;
   console.log(`\n========================================`);
-  console.log(`KẾT QUẢ SELFTEST v4: ${passed}/${results.length} PASS, ${failed} FAIL`);
+  console.log(`KẾT QUẢ SELFTEST v6: ${passed}/${results.length} PASS, ${failed} FAIL`);
   console.log(`========================================`);
 
   if (typeof document !== 'undefined' && document.getElementById('modalRoot') && typeof window !== 'undefined' && !window.__SOCHUNG_NO_AUTOBOOT__){
@@ -546,7 +671,7 @@
       <td><b style="color:var(--${r.status === 'PASS' ? 'credit' : 'danger'})">${r.status}</b>${r.detail ? `<div class="meta">${T.esc(r.detail)}</div>` : ''}</td>
     </tr>`).join('');
     document.getElementById('modalRoot').innerHTML = `<div class="scrim"><div class="modal" style="max-width:680px">
-      <header><h3>Kết quả Self-Test v4 (${passed}/${results.length} PASS)</h3><button class="x" data-act="closeModal" data-args="[]">✕</button></header>
+      <header><h3>Kết quả Self-Test v6 (${passed}/${results.length} PASS)</h3><button class="x" data-act="closeModal" data-args="[]">✕</button></header>
       <div class="body"><div class="tbl-wrap"><table><thead><tr><th>Mã</th><th>Kịch bản</th><th>Kết quả</th></tr></thead><tbody>${rowsHtml}</tbody></table></div></div>
     </div></div>`;
   }

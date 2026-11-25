@@ -1,13 +1,13 @@
 /* =========================================================================
    Sổ chung — ứng dụng chia đôi chi tiêu cho đúng hai người (mở rộng pairwise,
-   nhóm, sổ tiết kiệm, ngân sách). Bản cập nhật v4 (APP_VERSION = 11).
+   nhóm, sổ tiết kiệm, ngân sách). Bản cập nhật v6 MAX (APP_VERSION = 13).
    Mọi số tiền là số nguyên VND. Không dùng float cho tiền.
    Lưu trữ: capability `db` của artifact nếu có (môi trường Claude);
    nếu không thì dùng Firebase Realtime Database (window.FIREBASE_STORE,
    khởi tạo trong index.html); chỉ dùng localStorage khi URL có ?local=1.
    ========================================================================= */
 
-const APP_VERSION = 11;
+const APP_VERSION = 13;
 const MAX_AMOUNT = 100000000000; // 100 tỷ ₫ [D-01]
 const MIN_PW_LEN = 8;            // [S-04]
 const PBKDF2_ITER = 250000;      // [S-04, 8.3]
@@ -20,6 +20,7 @@ const PEOPLE = {
 };
 const CATEGORIES = ['Food','Drinks','Transport','Entertainment','Shopping','Bills','Other'];
 const CAT_VI = {Food:'Ăn uống',Drinks:'Đồ uống',Transport:'Di chuyển',Entertainment:'Giải trí',Shopping:'Mua sắm',Bills:'Hóa đơn',Other:'Khác'};
+const CAT_IC = {Food:'ic-cat-food',Drinks:'ic-cat-drinks',Transport:'ic-cat-transport',Entertainment:'ic-cat-fun',Shopping:'ic-cat-shop',Bills:'ic-cat-bills',Other:'ic-cat-other'};
 
 /* ===== V4 · [K8] Tiện ích định dạng tiền, thời gian địa phương, ID & chuỗi ===== */
 const _vndFmt = new Intl.NumberFormat('vi-VN');
@@ -28,6 +29,11 @@ const vnd = n => {
   if (!Number.isFinite(num)) return '—';
   const r = Math.round(num);
   return _vndFmt.format(Object.is(r, -0) ? 0 : r) + ' ₫';
+};
+const fmtInputNum = n => {
+  const num = Number(n);
+  if (!Number.isSafeInteger(num) || num <= 0) return '';
+  return String(num).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 };
 
 // [K8, T-01] Ngày/tháng theo giờ địa phương (thay thế hoàn toàn todayISO UTC)
@@ -41,6 +47,11 @@ function localISODate(d = new Date()){
 }
 function localMonthKey(d = new Date()){
   return localISODate(d).slice(0, 7);
+}
+function relativeISODate(offsetDays = 0, baseDate = new Date()){
+  const d = baseDate instanceof Date ? new Date(baseDate.getTime()) : new Date(baseDate);
+  d.setDate(d.getDate() + Math.trunc(Number(offsetDays) || 0));
+  return localISODate(d);
 }
 // [T-02] Chuẩn hoá mọi chuỗi ngày ('YYYY-MM-DD' hoặc ISO UTC) về tháng địa phương 'YYYY-MM'
 function monthKeyOf(isoOrDate){
@@ -469,8 +480,13 @@ function toast(msg){
   const r = el('toastRoot');
   if (!r) return;
   if (_toastTimer) clearTimeout(_toastTimer);
-  r.innerHTML = `<div class="toast">${esc(msg)}</div>`;
-  _toastTimer = setTimeout(() => { r.innerHTML = ''; _toastTimer = 0; }, 2800);
+  const s = String(msg ?? '');
+  const low = s.toLowerCase();
+  const isErr = /(không|chưa thể|lỗi|mất kết nối|tạm khóa|vượt|hủy|từ chối)/.test(low) && !low.startsWith('đã ');
+  const isOk = /^(đã |chào mừng)/.test(low) || low.includes('thành công');
+  const tone = isErr ? ' err' : (isOk ? ' ok' : '');
+  r.innerHTML = `<div class="toast${tone}"><i class="toast-dot" aria-hidden="true"></i><span>${esc(s)}</span></div>`;
+  _toastTimer = setTimeout(() => { r.innerHTML = ''; _toastTimer = 0; }, 2900);
 }
 
 const _inflight = new Set();
@@ -765,7 +781,7 @@ let peer = null;
 let chatOpen = false;
 let chatThread = null;
 let route = { path:'dashboard', param:null };
-let uiFilter = { status:'ALL', q:'', sort:'new', month:'ALL', budgetMonth:'' };
+let uiFilter = { status:'ALL', q:'', sort:'new', month:'ALL', budgetMonth:'', cat:'ALL', txnMonth:'ALL', statsMonths:6 };
 let _unsubs = [];
 let _backupDownloadedThisSession = false;
 
@@ -1035,15 +1051,20 @@ async function sendMessage(_arg, ctx){
   }, btn);
 }
 
-// [U-18] Dựng danh sách bong bóng tin nhắn có phân cách ngày & nhóm tin liên tiếp
+// [U-18] Dựng danh sách bong bóng tin nhắn có phân cách ngày, nhóm tin liên tiếp & trạng thái Đã xem
 function buildChatBubblesHTML(msgs){
   if (!msgs.length){
     return `<div class="empty" style="padding:30px 10px"><b>Chưa có tin nhắn</b>Gửi lời chào đầu tiên.</div>`;
   }
+  let lastMyIdx = -1;
+  for (let i = msgs.length - 1; i >= 0; i--){
+    if (msgs[i].from === me.username){ lastMyIdx = i; break; }
+  }
   let html = '';
   let lastDay = '';
   let lastSender = '';
-  for (const m of msgs){
+  for (let i = 0; i < msgs.length; i++){
+    const m = msgs[i];
     const day = localISODate(m.created_at || new Date());
     if (day !== lastDay){
       html += `<div class="chat-day">${esc(fmtDate(day))}</div>`;
@@ -1053,9 +1074,17 @@ function buildChatBubblesHTML(msgs){
     const isMe = m.from === me.username;
     const grouped = m.from === lastSender ? ' grouped-top' : '';
     lastSender = m.from;
-    html += `<div class="bubble ${isMe ? 'me' : 'them'}${grouped}" data-mid="${esc(m.id || '')}">${esc(m.text)}<span class="b-time">${fmtDT(m.created_at)}</span></div>`;
+    const seenTag = (isMe && i === lastMyIdx)
+      ? `<span class="b-seen">${m.read ? '✓✓ Đã xem' : '✓ Đã gửi'}</span>` : '';
+    html += `<div class="bubble ${isMe ? 'me' : 'them'}${grouped}" data-mid="${esc(m.id || '')}">${esc(m.text)}<span class="b-foot"><span class="b-time">${fmtDT(m.created_at)}</span>${seenTag}</span></div>`;
   }
   return html;
+}
+
+function onChatTextInput(_val, node){
+  if (!node) return;
+  node.style.height = 'auto';
+  node.style.height = Math.min(96, Math.max(38, node.scrollHeight)) + 'px';
 }
 
 // [K6, R-02, U-18] Dựng khung chat tăng dần: không thay lại textarea khi đang gõ
@@ -1093,7 +1122,7 @@ function renderChat(){
     </div>
     <div class="chat-msgs" id="chatMsgs">${buildChatBubblesHTML(msgs)}</div>
     <div class="chat-input">
-      <textarea class="input" id="chatText" rows="1" maxlength="2000" placeholder="Nhắn tin…" data-on-enter="sendMessage"></textarea>
+      <textarea class="input" id="chatText" rows="1" maxlength="2000" placeholder="Nhắn tin…" data-on-input="onChatTextInput" data-on-enter="sendMessage"></textarea>
       <button class="btn primary sm" type="button" ${A('sendMessage')}>Gửi</button>
     </div>`;
     root.innerHTML = `<div class="chat-scrim on" ${A('closeChat')}></div><div class="chat-drawer on">${body}</div>`;
@@ -1520,7 +1549,7 @@ function logout(){
   chatThread = null;
   _lastRenderedChatKey = '';
   route = { path:'dashboard', param:null };
-  uiFilter = { status:'ALL', q:'', sort:'new', month:'ALL', budgetMonth:'' };
+  uiFilter = { status:'ALL', q:'', sort:'new', month:'ALL', budgetMonth:'', cat:'ALL', txnMonth:'ALL', statsMonths:6 };
   ALL_WATCH_COLS.forEach(c => {
     if (c === 'config') Data.config = Object.create(null);
     else Data[c] = [];
@@ -1613,9 +1642,23 @@ function checkMinClientVersion(){
 function openMoreSheet(){
   const friendReq = pendingIncoming().length;
   const moreItems = NAV.filter(n => !n.m && (!n.admin || canManageUsers()));
+  const friends = acceptedFriends();
+  const peersHtml = friends.length > 1 ? `<div class="more-peers">
+    <div class="meta" style="margin-bottom:6px">Đổi sổ chung nhanh</div>
+    <div class="chips">${friends.map(u =>
+      `<button type="button" class="chip ${u === peer ? 'on' : ''}" ${A('switchPeerFromSheet', u)}>${esc(nameOf(u))}</button>`).join('')}</div>
+  </div>` : '';
   modal(`<div class="sheet-grab" aria-hidden="true"></div>
   <header><h3 id="modalTitle">Menu mở rộng</h3><button class="x" type="button" ${A('closeModal')} aria-label="Đóng">✕</button></header>
   <div class="body">
+    <div class="more-me-card">
+      <div class="who">
+        <div class="avatar">${esc(initial(nameOf(me.username)))}</div>
+        <div><b>${esc(nameOf(me.username))}</b><small>${esc(ROLE_VI[myRole()])}</small></div>
+      </div>
+      <span class="meta"><span class="conn-dot ${Store.online ? 'on' : 'off'}"></span>${Store.online ? 'Trực tuyến' : 'Ngoại tuyến'}</span>
+    </div>
+    ${peersHtml}
     <div class="more-grid">
       ${moreItems.map(n => {
         const badge = (n.p === 'friends' && friendReq) ? `<span class="badge">${friendReq}</span>` : '';
@@ -1626,7 +1669,14 @@ function openMoreSheet(){
       }).join('')}
     </div>
   </div>
-  <footer><button class="btn" type="button" ${A('closeModal')}>Đóng</button></footer>`);
+  <footer style="justify-content:space-between">
+    <button class="btn danger sm" type="button" ${A('logout')}>${svgIc('ic-logout', 15)} Đăng xuất</button>
+    <button class="btn" type="button" ${A('closeModal')}>Đóng</button>
+  </footer>`);
+}
+function switchPeerFromSheet(u){
+  closeModal();
+  switchPeer(u);
 }
 
 let _isComposing = false;
@@ -1635,6 +1685,18 @@ let _mainStale = false;
 let _renderTimer = 0;
 let _pressHoldBusy = false;
 let _pressPending = false;
+let _enterTimer = 0;
+
+function triggerMainEnter(){
+  const mainEl = el('main');
+  if (!mainEl) return;
+  mainEl.classList.remove('enter');
+  // Đọc offsetWidth để trình duyệt khởi động lại keyframe mượt ở đúng frame mới
+  void mainEl.offsetWidth;
+  mainEl.classList.add('enter');
+  if (_enterTimer) clearTimeout(_enterTimer);
+  _enterTimer = setTimeout(() => mainEl.classList.remove('enter'), 620);
+}
 
 if (typeof document !== 'undefined'){
   document.addEventListener('compositionstart', () => { _isComposing = true; }, true);
@@ -1645,10 +1707,16 @@ if (typeof document !== 'undefined'){
   document.addEventListener('input', e => {
     const t = e.target;
     if (t && t.closest && t.closest('#main') && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')){
-      if (t.id !== 'txnSearchInput') _formDirty = true;
+      if (t.id !== 'txnSearchInput' && !t.hasAttribute('data-filter-ctrl')) _formDirty = true;
     }
     if (t && t.classList && t.classList.contains('num') && t.tagName === 'INPUT' && t.type !== 'month' && t.type !== 'date'){
       formatMoneyInputLive(t);
+    }
+    if (t && t.id === 'pw2'){
+      updatePwStrengthUI(t.value);
+    }
+    if (t && (t.id === 'f_title' || t.id === 'q_title' || t.id === 'gt_title')){
+      maybeAutoPickCategory(t);
     }
   }, true);
   document.addEventListener('focusout', e => {
@@ -1665,6 +1733,222 @@ if (typeof document !== 'undefined'){
   }, true);
 }
 
+// [V5] Tính danh sách chip gợi ý mệnh giá nhanh cho ô tiền VND
+function quickAmountSuggestions(rawDigits, maxCap = MAX_AMOUNT){
+  const cap = Number.isSafeInteger(maxCap) && maxCap > 0 ? Math.min(maxCap, MAX_AMOUNT) : MAX_AMOUNT;
+  const d = String(rawDigits || '').replace(/^0+/, '').replace(/[^\d]/g, '');
+  if (!d){
+    if (cap < MAX_AMOUNT){
+      // Gợi ý theo tỷ lệ nợ còn lại (25%, 50%, 100%) cho modal trả một phần / cân nợ
+      const ratios = [0.25, 0.5, 1];
+      const out = [];
+      for (const r of ratios){
+        const v = r === 1 ? cap : Math.max(1000, Math.round((cap * r) / 1000) * 1000);
+        if (v > 0 && v <= cap && !out.some(x => x.val === v)){
+          out.push({ val: v, label: r === 1 ? `Trả hết (${shortVnd(v)})` : `${Math.round(r * 100)}% (${shortVnd(v)})` });
+        }
+      }
+      return out;
+    }
+    return [50000, 100000, 200000, 500000]
+      .filter(v => v <= cap)
+      .map(v => ({ val: v, label: '+' + shortVnd(v) }));
+  }
+  if (d.length > 5) return [];
+  const base = Number(d);
+  if (!Number.isSafeInteger(base) || base <= 0) return [];
+  const mults = [1000, 10000, 100000, 1000000];
+  const out = [];
+  for (const m of mults){
+    const v = base * m;
+    if (v > 0 && v <= cap && v !== base && out.length < 3){
+      out.push({ val: v, label: _vndFmt.format(v) + ' ₫' });
+    }
+  }
+  return out;
+}
+
+function renderMoneyChips(input){
+  if (!input || !input.parentElement || input.hasAttribute('data-no-chips')) return;
+  let wrap = input.parentElement.querySelector('.amt-chips');
+  if (!wrap){
+    wrap = document.createElement('div');
+    wrap.className = 'amt-chips';
+    input.parentElement.appendChild(wrap);
+  }
+  const maxAttr = Number(input.getAttribute('data-max-amt') || 0);
+  const cleanDigits = String(input.value || '').replace(/[^\d]/g, '');
+  // Với ô đã điền sẵn giá trị khớp maxAttr, vẫn hiện gợi ý tỷ lệ nếu có data-max-amt
+  const seed = (maxAttr > 0 && Number(cleanDigits) === maxAttr) ? '' : cleanDigits;
+  const list = quickAmountSuggestions(seed, maxAttr > 0 ? maxAttr : MAX_AMOUNT);
+  if (!list.length){
+    wrap.innerHTML = '';
+    wrap.style.display = 'none';
+    return;
+  }
+  wrap.style.display = '';
+  const targetId = input.id || '';
+  if (!targetId) return;
+  wrap.innerHTML = list.map(item =>
+    `<button type="button" class="amt-chip" ${A('pickQuickAmount', targetId, item.val)}>${esc(item.label)}</button>`
+  ).join('');
+}
+
+function pickQuickAmount(inputId, val){
+  const input = el(inputId);
+  if (!input) return;
+  const num = Math.trunc(Number(val));
+  if (!Number.isSafeInteger(num) || num <= 0) return;
+  input.value = fmtInputNum(num);
+  formatMoneyInputLive(input);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.focus();
+}
+
+function enhanceMoneyInputs(container){
+  if (!container || !container.querySelectorAll) return;
+  const inputs = container.querySelectorAll('input.num:not([type="month"]):not([type="date"])');
+  for (const inp of inputs){
+    const check = V.money(inp.value);
+    updateMoneyHint(inp, check.ok ? check.value : 0, '');
+    if (inp.id) renderMoneyChips(inp);
+  }
+  enhanceDateInputs(container);
+}
+
+// [V6] Nhãn biểu tượng danh mục, Bộ chọn danh mục 1 chạm & Đoán danh mục thông minh
+function catBadge(cat){
+  const c = CATEGORIES.includes(cat) ? cat : 'Other';
+  return `<span class="cat-badge" data-cat="${esc(c)}">${svgIc(CAT_IC[c] || 'ic-cat-other', 13)}<span>${esc(CAT_VI[c] || c)}</span></span>`;
+}
+
+const AUTO_CAT_RULES = [
+  ['Drinks', ['tra sua','ca phe','cafe','coffee','highlands','phuc long','katinat','starbucks','nuoc ep','sinh to','matcha','tra dao','nuoc ngot','bia','cocktail']],
+  ['Entertainment', ['xem phim','cgv','lotte cinema','galaxy','netflix','spotify','youtube','karaoke','bida','bowling','game','concert','ve tham quan','khu vui choi']],
+  ['Transport', ['grab','xanh sm','taxi','xang','gui xe','do xang','ve xe','ve may bay','tau hoa','xe buyt','bus','uber','thu phi']],
+  ['Bills', ['tien dien','tien nuoc','wifi','internet','tien nha','tien phong','chung cu','dien thoai','cuoc 4g','cuoc 5g','tien rac','hoa don']],
+  ['Shopping', ['shopee','lazada','tiki','tiktok','sieu thi','bach hoa','winmart','coopmart','aeon','quan ao','giay dep','my pham','mua sam']],
+  ['Food', ['an sang','an trua','an toi','an dem','an vat','pho','bun','com','lau','nuong','banh mi','banh cuon','pizza','sushi','chao','hu tieu','mi cay','buffet','nhau','do an','ga ran','kfc','jollibee']]
+];
+
+function guessCategoryFromTitle(rawTitle){
+  const clean = V.fold(rawTitle || '').replace(/[^a-z0-9]+/g, ' ').trim();
+  if (clean.length < 2) return null;
+  const padded = ' ' + clean + ' ';
+  for (const [cat, words] of AUTO_CAT_RULES){
+    for (const w of words){
+      if (padded.includes(' ' + w + ' ')) return cat;
+    }
+  }
+  return null;
+}
+
+function renderCatPicker(inputId, selectedCat, manualLocked = false){
+  const sel = CATEGORIES.includes(selectedCat) ? selectedCat : 'Other';
+  return `<div class="cat-picker" id="${esc(inputId)}_picker" data-manual="${manualLocked ? '1' : '0'}">
+    <select id="${esc(inputId)}" style="display:none" aria-hidden="true">${CATEGORIES.map(c =>
+      `<option value="${c}" ${c === sel ? 'selected' : ''}>${esc(CAT_VI[c])}</option>`).join('')}</select>
+    ${CATEGORIES.map(c => `<button type="button" class="cat-opt ${c === sel ? 'on' : ''}" data-cat="${c}" ${A('selectCategoryPill', inputId, c)}>
+      ${svgIc(CAT_IC[c], 15)}<span>${esc(CAT_VI[c])}</span>
+    </button>`).join('')}
+  </div>`;
+}
+
+function selectCategoryPill(inputId, cat, ctx){
+  if (!CATEGORIES.includes(cat)) return;
+  const selEl = el(inputId);
+  if (selEl) selEl.value = cat;
+  const picker = el(inputId + '_picker');
+  if (picker){
+    if (ctx && ctx.node) picker.setAttribute('data-manual', '1');
+    picker.querySelectorAll('.cat-opt').forEach(btn => {
+      const match = btn.getAttribute('data-cat') === cat;
+      btn.classList.toggle('on', match);
+      if (match && !(ctx && ctx.node)){
+        btn.classList.remove('auto-flash');
+        void btn.offsetWidth;
+        btn.classList.add('auto-flash');
+      }
+    });
+  }
+  const autoTag = el(inputId + '_autotag');
+  if (autoTag) autoTag.textContent = (ctx && ctx.node) ? '' : '· Đã gợi ý tự động';
+}
+
+function maybeAutoPickCategory(titleInput){
+  const map = { f_title:'f_cat', q_title:'q_cat', gt_title:'gt_cat' };
+  const catId = map[titleInput.id];
+  if (!catId) return;
+  const picker = el(catId + '_picker');
+  if (picker && picker.getAttribute('data-manual') === '1') return;
+  const guessed = guessCategoryFromTitle(titleInput.value);
+  if (guessed && el(catId) && el(catId).value !== guessed){
+    selectCategoryPill(catId, guessed, null);
+  }
+}
+
+// [V6] Chip chọn nhanh Ngày (Hôm nay / Hôm qua / Hôm kia)
+function enhanceDateInputs(container){
+  if (!container || !container.querySelectorAll) return;
+  const dateInputs = container.querySelectorAll('input[type="date"]');
+  const d0 = relativeISODate(0), d1 = relativeISODate(-1), d2 = relativeISODate(-2);
+  const presets = [
+    { iso: d0, lbl: 'Hôm nay' },
+    { iso: d1, lbl: 'Hôm qua' },
+    { iso: d2, lbl: 'Hôm kia' }
+  ];
+  for (const inp of dateInputs){
+    if (!inp.id || !inp.parentElement) continue;
+    let wrap = inp.parentElement.querySelector('.date-chips');
+    if (!wrap){
+      wrap = document.createElement('div');
+      wrap.className = 'date-chips';
+      inp.parentElement.appendChild(wrap);
+      inp.addEventListener('change', () => enhanceDateInputs(inp.parentElement));
+    }
+    const cur = inp.value;
+    wrap.innerHTML = presets.map(p =>
+      `<button type="button" class="date-chip ${cur === p.iso ? 'on' : ''}" ${A('pickQuickDate', inp.id, p.iso)}>${esc(p.lbl)}</button>`
+    ).join('');
+  }
+}
+
+function pickQuickDate(inputId, iso){
+  const inp = el(inputId);
+  if (!inp || !V.date(iso).ok) return;
+  inp.value = iso;
+  if (inp.parentElement) enhanceDateInputs(inp.parentElement);
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+// [V6] Chế độ ẩn số dư riêng tư (Privacy Mask) lưu trên thiết bị
+const PRIV_KEY = 'sochung.privacy';
+let _privacyOn = false;
+try { _privacyOn = localStorage.getItem(PRIV_KEY) === '1'; } catch (_){}
+
+function applyPrivacyUI(){
+  if (typeof document === 'undefined' || !document.body) return;
+  if (_privacyOn) document.body.classList.add('privacy-on');
+  else document.body.classList.remove('privacy-on');
+  [el('privBtn'), el('mPrivBtn')].forEach(btn => {
+    if (!btn) return;
+    if (btn.classList){
+      if (_privacyOn) btn.classList.add('active-priv');
+      else btn.classList.remove('active-priv');
+    }
+    btn.setAttribute('aria-label', _privacyOn ? 'Hiện số tiền' : 'Ẩn số tiền');
+    btn.setAttribute('title', _privacyOn ? 'Đang ẩn số tiền (bấm để hiện)' : 'Ẩn số tiền nơi đông người');
+    btn.innerHTML = `<svg class="ic" width="16" height="16"><use href="#${_privacyOn ? 'ic-eye-off' : 'ic-eye'}"/></svg>`;
+  });
+}
+
+function togglePrivacyMode(){
+  _privacyOn = !_privacyOn;
+  try { localStorage.setItem(PRIV_KEY, _privacyOn ? '1' : '0'); } catch (_){}
+  applyPrivacyUI();
+  toast(_privacyOn ? 'Đã bật chế độ ẩn số dư riêng tư' : 'Đã hiện lại số dư');
+}
+
 function formatMoneyInputLive(input){
   if (_isComposing) return;
   const raw = input.value;
@@ -1673,6 +1957,7 @@ function formatMoneyInputLive(input){
   const cleanDigits = raw.replace(/[^\d]/g, '');
   if (!cleanDigits){
     updateMoneyHint(input, 0);
+    renderMoneyChips(input);
     return;
   }
   if (/^[0-9. ]+$/.test(raw) && cleanDigits.length <= 15){
@@ -1690,6 +1975,7 @@ function formatMoneyInputLive(input){
   }
   const check = V.money(input.value);
   updateMoneyHint(input, check.ok ? check.value : 0, check.ok ? '' : check.error);
+  renderMoneyChips(input);
 }
 
 function humanMoneyHint(val){
@@ -1706,7 +1992,9 @@ function updateMoneyHint(input, val, errMsg){
   if (!hint){
     hint = document.createElement('div');
     hint.className = 'amt-hint';
-    input.parentElement.appendChild(hint);
+    const chips = input.parentElement.querySelector('.amt-chips');
+    if (chips) input.parentElement.insertBefore(hint, chips);
+    else input.parentElement.appendChild(hint);
   }
   if (errMsg && input.value.trim()){
     hint.textContent = errMsg;
@@ -1723,6 +2011,7 @@ function isUserEditingMain(){
   if (route.path === 'new' && _formDirty) return true;
   const act = document.activeElement;
   if (act && act.closest && act.closest('#main') && ['INPUT','TEXTAREA','SELECT'].includes(act.tagName)){
+    if (act.hasAttribute('data-filter-ctrl')) return false;
     return true;
   }
   return false;
@@ -1743,6 +2032,7 @@ function renderChrome(){
   if (rl) rl.textContent = myRole() === 'USER' ? 'Thành viên' : ROLE_VI[myRole()];
 
   const unpaid = myTxns().filter(t => t.paid_by !== me.username && remainOf(t) > 0).length;
+  const disputedN = myTxns().filter(t => !!t.disputed_by).length;
   const friendReq = pendingIncoming().length;
   const confirmReq = myPendingIncomingSettlements().length;
   const groupReq = myGroupPendingConfirms();
@@ -1757,7 +2047,7 @@ function renderChrome(){
         html += `<div class="nav-group-title">${esc(n.grp)}</div>`;
         lastGrp = n.grp;
       }
-      const badge = (n.p === 'transactions' && unpaid) ? `<span class="badge">${unpaid}</span>`
+      const badge = (n.p === 'transactions' && (unpaid + disputedN)) ? `<span class="badge">${unpaid + disputedN}</span>`
         : (n.p === 'friends' && friendReq) ? `<span class="badge">${friendReq}</span>`
         : (n.p === 'settlements' && confirmReq) ? `<span class="badge">${confirmReq}</span>`
         : (n.p === 'groups' && groupReq) ? `<span class="badge">${groupReq}</span>` : '';
@@ -1772,7 +2062,7 @@ function renderChrome(){
     const isMoreActive = !primaryMobile.some(n => n.p === route.path);
     const moreBadge = friendReq;
     const itemsHTML = primaryMobile.map(n => {
-      const badge = (n.p === 'transactions' && unpaid) ? `<span class="badge">${unpaid}</span>`
+      const badge = (n.p === 'transactions' && (unpaid + disputedN)) ? `<span class="badge">${unpaid + disputedN}</span>`
         : (n.p === 'settlements' && confirmReq) ? `<span class="badge">${confirmReq}</span>`
         : (n.p === 'groups' && groupReq) ? `<span class="badge">${groupReq}</span>` : '';
       return `<a href="#/${n.p}" class="${navCls(n)}">${svgIc(n.ic, 18)}<span>${esc(n.m)}</span>${badge}</a>`;
@@ -1781,6 +2071,40 @@ function renderChrome(){
       ${svgIc('ic-more', 18)}<span>Thêm</span>${moreBadge ? `<span class="badge">${moreBadge}</span>` : ''}
     </button>`;
   }
+
+  const qFab = el('quickAddFab');
+  if (qFab){
+    const showQ = !!(peer && isActiveFriend(peer) && route.path !== 'new' && !mustChangePw);
+    qFab.style.display = showQ ? '' : 'none';
+    if (qFab.classList){
+      if (showQ) qFab.classList.add('on');
+      else qFab.classList.remove('on');
+    }
+  }
+
+  const mTop = el('mobileTop');
+  if (mTop){
+    const friends = acceptedFriends();
+    const peerAct = !peer ? A('go', 'friends') : (friends.length > 1 ? A('openMoreSheet') : A('go', 'dashboard'));
+    mTop.innerHTML = `
+      <div class="mtop-left">
+        <a href="#/dashboard" class="mtop-brand"><span class="mark"><span></span></span><span>Sổ chung</span></a>
+        <span class="conn-dot ${Store.online ? 'on' : 'off'}" title="${Store.online ? 'Đã kết nối' : 'Mất kết nối'}"></span>
+        <button type="button" class="mtop-peer" ${peerAct}>
+          <span class="mini-av">${esc(peer ? initial(nameOf(peer)) : '+')}</span>
+          <span class="p-txt">${esc(peer ? nameOf(peer) : 'Kết bạn')}</span>
+        </button>
+      </div>
+      <div class="mtop-actions">
+        <button class="icon-ghost ${_privacyOn ? 'active-priv' : ''}" id="mPrivBtn" type="button" ${A('togglePrivacyMode')} aria-label="Ẩn hoặc hiện số tiền">
+          <svg class="ic" width="16" height="16"><use href="#${_privacyOn ? 'ic-eye-off' : 'ic-eye'}"/></svg>
+        </button>
+        <button class="icon-ghost" id="mCmdBtn" type="button" ${A('openCommandPalette')} aria-label="Tìm kiếm và đi nhanh">
+          <svg class="ic" width="16" height="16"><use href="#ic-search"/></svg>
+        </button>
+      </div>`;
+  }
+  applyPrivacyUI();
 
   const chatUnread = totalUnread();
   [el('chatBadge'), el('chatBadgeFab')].forEach(bEl => {
@@ -1823,6 +2147,7 @@ function renderMain(){
   mainEl.innerHTML = netNotice + fn();
   _mainStale = false;
   if (route.path === 'new') bindForm();
+  enhanceMoneyInputs(mainEl);
 
   if (typeof window !== 'undefined' && prevScrollY > 0 && !mainEl.classList.contains('enter')){
     window.scrollTo(0, prevScrollY);
@@ -1831,7 +2156,8 @@ function renderMain(){
 
 function renderNow(opts = {}){
   if (!me) return;
-  if (_pressHoldBusy && !opts.bypassPress){
+  // [FIX-01] Không khoá render khi người dùng chủ động điều hướng hoặc đổi bộ lọc (opts.forceMain)
+  if (_pressHoldBusy && !opts.bypassPress && !opts.forceMain){
     _pressPending = true;
     return;
   }
@@ -1872,7 +2198,21 @@ function peerBar(){
   return `<div class="toolbar" style="margin-bottom:14px">
     <span class="meta">Sổ đang mở</span>
     <div class="chips">${friends.map(u =>
-      `<button type="button" class="chip ${u === peer ? 'on' : ''}" ${A('switchPeer', u)}>${esc(nameOf(u))}</button>`).join('')}</div>
+      `<button type="button" class="peer-pill ${u === peer ? 'on' : ''}" ${A('switchPeer', u)}>
+        <span class="pp-av">${esc(initial(nameOf(u)))}</span>
+        <span>${esc(nameOf(u))}</span>
+      </button>`).join('')}</div>
+  </div>`;
+}
+function pairBridgeHTML(b){
+  if (!me || !peer) return '';
+  const arrow = !b || b.amount === 0 ? '⇄' : (b.debtor === me.username ? '→' : '←');
+  return `<div class="pair-bridge">
+    <span class="pb-av">${esc(initial(nameOf(me.username)))}</span>
+    <span>${esc(nameOf(me.username))}</span>
+    <span class="pb-arrow">${arrow}</span>
+    <span class="pb-av">${esc(initial(nameOf(peer)))}</span>
+    <span>${esc(nameOf(peer))}</span>
   </div>`;
 }
 function noPeerView(title, desc){
@@ -1897,6 +2237,7 @@ function vDashboard(){
     : meOwes ? `Bạn đang nợ ${nameOf(b.creditor)}` : `${nameOf(b.debtor)} đang nợ bạn`;
   const recent = sortedMyTxns().slice(0, 5);
   const unpaid = myTxns().filter(t => t.paid_by !== me.username && remainOf(t) > 0);
+  const disputed = myTxns().filter(t => !!t.disputed_by);
   const friendReqs = pendingIncoming();
   const confirmReqs = myPendingIncomingSettlements();
   const groupReqs = myGroupPendingConfirms();
@@ -1907,6 +2248,9 @@ function vDashboard(){
   }
   if (confirmReqs.length){
     todos.push(`<div class="todo-item"><span>Có <b>${confirmReqs.length}</b> khoản thanh toán đang chờ bạn xác nhận đã nhận tiền.</span><a class="btn sm primary" href="#/settlements">Xác nhận ngay</a></div>`);
+  }
+  if (disputed.length){
+    todos.push(`<div class="todo-item"><span>Có <b>${disputed.length}</b> giao dịch đang gắn nhãn <b>Báo sai</b> cần hai bên kiểm tra lại.</span><a class="btn sm" href="#/transactions/${encodeURIComponent(disputed[0].id)}">Kiểm tra</a></div>`);
   }
   if (groupReqs > 0){
     todos.push(`<div class="todo-item"><span>Có <b>${groupReqs}</b> khoản chi tiêu nhóm đang chờ bạn xác nhận nhận tiền.</span><a class="btn sm" href="#/groups">Mở Nhóm</a></div>`);
@@ -1921,21 +2265,22 @@ function vDashboard(){
     <p>Sổ chung với ${esc(nameOf(peer))}. Mọi giao dịch được chia đôi tự động.</p></div>
     <div class="actions">
       ${isActiveFriend(peer) ? `
-      <button class="btn" type="button" ${A('openQuickAdd')}>Ghi nhanh</button>
-      <a class="btn primary" href="#/new">+ Giao dịch mới</a>` : `<span class="tag">Đã hủy kết bạn · chỉ xem lại</span>`}
+      <button class="btn" type="button" ${A('openQuickAdd')}>${svgIc('ic-bolt', 15)}Ghi nhanh</button>
+      <a class="btn primary" href="#/new">${svgIc('ic-plus', 15)}Giao dịch mới</a>` : `<span class="tag">Đã hủy kết bạn · chỉ xem lại</span>`}
     </div>
   </div>
   ${peerBar()}
 
   ${todos.length ? `<div class="todo-strip" role="region" aria-label="Việc cần làm">${todos.join('')}</div>` : ''}
 
-  <section class="hero">
+  <section class="hero ${b.amount === 0 ? 'tone-even' : (meOwes ? 'tone-debit' : 'tone-credit')}">
+    <div>${pairBridgeHTML(b)}</div>
     <p class="who-line">${esc(line)} · <span class="tag">${esc(tagDir)}</span></p>
     <p class="amount ${cls}">${sign}${vnd(b.amount)}</p>
     <p class="sub">${s.count} giao dịch · tổng chi ${vnd(s.total)} · quy tắc chia 50/50</p>
     <div class="hero-actions">
-      <a class="btn" href="#/transactions">Xem giao dịch</a>
-      ${b.amount ? `<a class="btn" href="#/settlements">Cân nợ</a>` : ''}
+      <a class="btn" href="#/transactions">${svgIc('ic-list', 15)}Xem giao dịch</a>
+      ${b.amount ? `<a class="btn primary" href="#/settlements">${svgIc('ic-scale', 15)}Cân nợ ngay</a>` : ''}
     </div>
   </section>
 
@@ -2047,27 +2392,32 @@ function chartDataDetails(title, rows, fmtVal = vnd){
 }
 
 function svgBars(rows){
-  if (!rows.some(r => r.value)) return `<div class="empty">Chưa có chi tiêu nào trong 6 tháng gần đây.</div>`;
+  if (!rows.some(r => r.value)) return `<div class="empty">Chưa có chi tiêu nào trong khoảng thời gian này.</div>`;
   const W = chartLogicalWidth(), H = 220, padL = 12, padR = 12, padT = 28, padB = 30, base = H - padB;
   const max = Math.max(1, ...rows.map(r => r.value));
-  const iw = (W - padL - padR) / rows.length, bw = Math.min(W < 400 ? 34 : 56, iw * 0.54);
+  const iw = (W - padL - padR) / rows.length, bw = Math.min(W < 400 ? 28 : 52, iw * 0.54);
   const grid = [0, 0.5, 1].map(f => {
     const y = (padT + (1 - f) * (base - padT)).toFixed(1);
     return `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" class="c-grid"/>`;
   }).join('');
+  const latest = [...rows].reverse().find(r => r.value > 0) || rows[rows.length - 1];
   const bars = rows.map((r, i) => {
     const h = r.value ? Math.max(3, (r.value / max) * (base - padT)) : 0;
     const x = padL + i * iw + (iw - bw) / 2, y = base - h;
     const cx = (x + bw / 2).toFixed(1);
-    return `<g>
+    const showVal = rows.length <= 8 || i % 2 === 1 || i === rows.length - 1;
+    return `<g data-tip-l="${esc('Tháng ' + (r.month || r.label))}" data-tip-v="${esc(vnd(r.value))}">
       <title>${esc(r.label)}: ${esc(vnd(r.value))}</title>
+      <rect x="${(padL + i * iw).toFixed(1)}" y="${padT}" width="${iw.toFixed(1)}" height="${(base - padT).toFixed(1)}" fill="transparent" style="cursor:pointer"/>
       <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="5" class="c-bar"/>
-      ${r.value ? `<text x="${cx}" y="${(y - 8).toFixed(1)}" class="c-val">${esc(shortVnd(r.value))}</text>` : ''}
+      ${r.value && showVal ? `<text x="${cx}" y="${(y - 8).toFixed(1)}" class="c-val">${esc(shortVnd(r.value))}</text>` : ''}
       <text x="${cx}" y="${base + 18}" class="c-lab">${esc(r.label)}</text></g>`;
   }).join('');
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Tổng chi theo tháng">
-    <title>Tổng chi theo tháng</title><desc>Biểu đồ cột chi tiêu 6 tháng gần nhất</desc>
-    ${grid}${bars}</svg>${chartDataDetails('Chi theo tháng', rows)}`;
+  return `<div class="chart-wrap"><svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Tổng chi theo tháng">
+    <title>Tổng chi theo tháng</title><desc>Biểu đồ cột chi tiêu theo tháng</desc>
+    ${grid}${bars}</svg>
+    <div class="chart-tip"><span>Chạm hoặc rê chuột vào cột để xem chi tiết · Gần nhất (${esc(latest.label)}):</span><b>${vnd(latest.value)}</b></div>
+  </div>${chartDataDetails('Chi theo tháng', rows)}`;
 }
 
 function svgDonut(slices){
@@ -2076,23 +2426,29 @@ function svgDonut(slices){
   const total = slices.reduce((a, s) => a + s.value, 0) || 1;
   const C = 2 * Math.PI * r;
   let off = 0;
+  const topSlice = [...slices].sort((a, b) => b.value - a.value)[0];
   const arcs = slices.map(s => {
+    const pct = Math.round((s.value / total) * 100);
     const raw = C * (s.value / total);
     const len = Math.max(1, raw - (slices.length > 1 ? 2 : 0));
     const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke-width="${sw}"
-      class="c-s${s.i}" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}"
+      class="c-s${s.i} c-slice" data-tip-l="${esc(s.label)} (${pct}%)" data-tip-v="${esc(vnd(s.value))}"
+      stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}"
       stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})">
-      <title>${esc(s.label)}: ${esc(vnd(s.value))}</title></circle>`;
+      <title>${esc(s.label)}: ${esc(vnd(s.value))} (${pct}%)</title></circle>`;
     off += raw;
     return seg;
   }).join('');
-  return `<svg class="chart donut" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Tỉ lệ chi theo danh mục">
+  return `<div class="chart-wrap"><svg class="chart donut" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Tỉ lệ chi theo danh mục">
     <title>Tỉ lệ chi theo danh mục</title><desc>Tổng chi ${esc(vnd(total))}</desc>
     ${arcs}
     <text x="${cx}" y="${cy - 2}" class="c-center">${esc(shortVnd(total))}</text>
-    <text x="${cx}" y="${cy + 18}" class="c-lab">tổng chi</text></svg>`;
+    <text x="${cx}" y="${cy + 18}" class="c-lab">tổng chi</text></svg>
+    <div class="chart-tip"><span>Lớn nhất: ${esc(topSlice.label)} (${Math.round(topSlice.value / total * 100)}%)</span><b>${vnd(topSlice.value)}</b></div>
+  </div>`;
 }
 
+let _lineGradSeq = 0;
 function svgLine(rows){
   if (!rows.length) return `<div class="empty">Chưa có dữ liệu.</div>`;
   const W = chartLogicalWidth(), H = 230, padL = 14, padR = 14, padT = 28, padB = 30;
@@ -2104,53 +2460,105 @@ function svgLine(rows){
   const X = i => padL + i * (W - padL - padR) / Math.max(1, rows.length - 1);
   const Y = v => padT + (1 - (v - min) / (max - min)) * (H - padT - padB);
   const pts = rows.map((r, i) => `${X(i).toFixed(1)},${Y(r.value).toFixed(1)}`).join(' ');
-  const zero = Y(0).toFixed(1);
-  const lastVal = rows[rows.length - 1].value;
-  const areaCls = lastVal >= 0 ? 'c-area-pos' : 'c-area-neg';
-  const lineCls = lastVal >= 0 ? 'c-line-pos' : 'c-line-neg';
+  const zeroNum = Y(0);
+  const zero = zeroNum.toFixed(1);
+  // [FIX-06] Tách màu chính xác tại vạch 0 ₫ bằng SVG linearGradient không gian thực
+  const zeroPct = Math.max(0, Math.min(100, ((zeroNum - padT) / (H - padT - padB)) * 100)).toFixed(2);
+  const gid = 'lgLine' + (++_lineGradSeq);
+  const gidArea = 'lgArea' + _lineGradSeq;
+  const lastRow = rows[rows.length - 1];
+  const fmtSigned = v => (v > 0 ? '+' : v < 0 ? '−' : '') + vnd(Math.abs(v));
   const dots = rows.map((r, i) => {
     const cx = X(i).toFixed(1), cy = Y(r.value).toFixed(1);
     const showVal = (i === 0 || i === rows.length - 1) && r.value !== 0;
-    return `<g><title>${esc(r.label)}: ${esc((r.value >= 0 ? '+' : '−') + vnd(Math.abs(r.value)))}</title>
-      <circle cx="${cx}" cy="${cy}" r="3.5" class="c-dot"/>
+    return `<g class="pt" data-tip-l="${esc('Cuối ' + (r.month || r.label))}" data-tip-v="${esc(fmtSigned(r.value))}">
+      <title>${esc(r.label)}: ${esc(fmtSigned(r.value))}</title>
+      <circle cx="${cx}" cy="${cy}" r="14" class="c-dot-hit"/>
+      <circle cx="${cx}" cy="${cy}" r="3.5" class="c-dot" style="stroke:${r.value >= 0 ? 'var(--credit)' : 'var(--debit)'}"/>
       ${showVal ? `<text x="${cx}" y="${(Number(cy) - 8).toFixed(1)}" class="c-val">${esc(shortVnd(r.value))}</text>` : ''}
       <text x="${cx}" y="${H - 10}" class="c-lab">${esc(r.label)}</text></g>`;
   }).join('');
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Số dư ròng theo thời gian">
+  return `<div class="chart-wrap"><svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Số dư ròng theo thời gian">
     <title>Số dư ròng theo thời gian</title><desc>Trên vạch 0 là được nhận, dưới vạch 0 là phải trả</desc>
+    <defs>
+      <linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" y1="${padT}" x2="0" y2="${H - padB}">
+        <stop offset="0%" stop-color="var(--credit)"/>
+        <stop offset="${zeroPct}%" stop-color="var(--credit)"/>
+        <stop offset="${zeroPct}%" stop-color="var(--debit)"/>
+        <stop offset="100%" stop-color="var(--debit)"/>
+      </linearGradient>
+      <linearGradient id="${gidArea}" gradientUnits="userSpaceOnUse" x1="0" y1="${padT}" x2="0" y2="${H - padB}">
+        <stop offset="0%" stop-color="rgba(63,175,125,.22)"/>
+        <stop offset="${zeroPct}%" stop-color="rgba(63,175,125,.03)"/>
+        <stop offset="${zeroPct}%" stop-color="rgba(201,111,75,.03)"/>
+        <stop offset="100%" stop-color="rgba(201,111,75,.22)"/>
+      </linearGradient>
+    </defs>
     <line x1="${padL}" x2="${W - padR}" y1="${zero}" y2="${zero}" class="c-zero"/>
-    <polygon class="${areaCls}" points="${padL},${zero} ${pts} ${W - padR},${zero}"/>
-    <polyline class="${lineCls}" points="${pts}"/>
+    <polygon points="${padL},${zero} ${pts} ${W - padR},${zero}" fill="url(#${gidArea})"/>
+    <polyline points="${pts}" fill="none" stroke="url(#${gid})" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
     ${dots}
-    <text x="${padL}" y="${(Number(zero) - 6).toFixed(1)}" class="c-lab" style="text-anchor:start">0 ₫</text>
-  </svg>${chartDataDetails('Số dư ròng theo tháng', rows, v => (v >= 0 ? '+' : '−') + vnd(Math.abs(v)))}`;
+    <text x="${padL}" y="${(zeroNum - 6).toFixed(1)}" class="c-lab" style="text-anchor:start">0 ₫</text>
+  </svg>
+  <div class="chart-tip"><span>Số dư cuối kỳ (${esc(lastRow.label)}):</span><b>${fmtSigned(lastRow.value)}</b></div>
+  </div>${chartDataDetails('Số dư ròng theo tháng', rows, fmtSigned)}`;
+}
+
+function setStatsRange(n){
+  uiFilter.statsMonths = n === 12 ? 12 : 6;
+  scheduleRender({ forceMain:true });
 }
 
 function vStats(){
   if (!peer) return noPeerView('Thống kê');
-  const months = lastMonths(6);
+  const rangeN = uiFilter.statsMonths === 12 ? 12 : 6;
+  const months = lastMonths(rangeN);
   const bars = statsMonthly(months);
   const cats = statsByCat();
   const net  = netSeries(months);
-  const sum6 = bars.reduce((a, r) => a + r.value, 0);
+  const sumN = bars.reduce((a, r) => a + r.value, 0);
   const best = [...cats].sort((a, b) => b.value - a.value)[0];
   const s = myStats();
   const nb = netBalance();
+  const peerPaid = Math.max(0, s.total - s.paid);
+  const mePct = s.total > 0 ? Math.round((s.paid / s.total) * 100) : 50;
+  const peerPct = s.total > 0 ? (100 - mePct) : 50;
+
   return `
   <div class="page-head"><div><h2>Thống kê</h2>
-    <p>Sổ chung với ${esc(nameOf(peer))} · ${months[0]} → ${months[5]}</p></div>
-    <div class="actions"><a class="btn" href="#/transactions">Xem giao dịch</a></div></div>
+    <p>Sổ chung với ${esc(nameOf(peer))} · ${months[0]} → ${months[months.length - 1]}</p></div>
+    <div class="actions">
+      <div class="chips">
+        <button type="button" class="chip ${rangeN === 6 ? 'on' : ''}" ${A('setStatsRange', 6)}>6 tháng</button>
+        <button type="button" class="chip ${rangeN === 12 ? 'on' : ''}" ${A('setStatsRange', 12)}>12 tháng</button>
+      </div>
+      <a class="btn" href="#/transactions">Xem giao dịch</a>
+    </div></div>
   ${peerBar()}
 
   <div class="grid cards">
-    ${stat('Chi 6 tháng', vnd(sum6))}
-    ${stat('Trung bình / tháng', vnd(Math.round(sum6 / 6)))}
+    ${stat(`Chi ${rangeN} tháng`, vnd(sumN))}
+    ${stat('Trung bình / tháng', vnd(Math.round(sumN / rangeN)))}
     ${stat('Danh mục lớn nhất', best ? best.label : '—')}
     ${stat('Số dư hiện tại', (nb === 0 ? '' : (nb > 0 ? '+' : '−')) + vnd(Math.abs(nb)), nb === 0 ? '' : (nb > 0 ? 'credit' : 'debit'))}
   </div>
 
+  ${s.total > 0 ? `<section class="section panel">
+    <h3>Đối sánh ứng trước (Toàn kỳ)</h3>
+    <div class="body">
+      <div class="contrib-legend">
+        <span><b style="color:var(--credit)">${esc(nameOf(me.username))}</b> đã ứng: <b class="num">${vnd(s.paid)}</b> (${mePct}%)</span>
+        <span><b style="color:var(--gold-2)">${esc(nameOf(peer))}</b> đã ứng: <b class="num">${vnd(peerPaid)}</b> (${peerPct}%)</span>
+      </div>
+      <div class="contrib-track" role="img" aria-label="Tỷ lệ ứng tiền giữa hai người">
+        <div class="contrib-seg-me" style="width:${mePct}%"></div>
+        <div class="contrib-seg-peer" style="width:${peerPct}%"></div>
+      </div>
+    </div>
+  </section>` : ''}
+
   <section class="section panel">
-    <h3>Tổng chi theo tháng</h3>
+    <h3>Tổng chi theo tháng (${rangeN} tháng)</h3>
     <div class="body">${svgBars(bars)}</div>
   </section>
 
@@ -2167,8 +2575,8 @@ function vStats(){
       <h3>Số dư ròng theo thời gian</h3>
       <div class="body">
         ${svgLine(net)}
-        <p class="hint" style="margin-top:10px">Trên vạch 0 nghĩa là ${esc(nameOf(peer))} đang nợ bạn (được nhận);
-        dưới vạch 0 là bạn đang nợ (phải trả). Phần của bạn tới nay: <b class="num">${vnd(s.share)}</b>.</p>
+        <p class="hint" style="margin-top:10px">Trên vạch 0 nghĩa là ${esc(nameOf(peer))} đang nợ bạn (được nhận, màu xanh);
+        dưới vạch 0 là bạn đang nợ (phải trả, màu cam đất). Phần của bạn tới nay: <b class="num">${vnd(s.share)}</b>.</p>
       </div>
     </section>
   </div>`;
@@ -2190,12 +2598,13 @@ function txnTable(list){
     const myShareVal = isMemberOfPair ? s[me.username] : owedOf(t);
     const shareLabel = isMemberOfPair ? vnd(myShareVal) : `${vnd(myShareVal)} (${nameOf(otherOf(t.paid_by, pid))})`;
     const dir = t.paid_by === me.username ? 'credit' : 'debit';
+    const rowDir = rem ? dir : 'done';
     const sign = rem ? (isMemberOfPair ? (t.paid_by === me.username ? '+' : '−') : '') : '';
     const pend = pendingOutgoingFor(t);
-    return `<tr class="row" tabindex="0" role="link" ${A('go', 'transactions/' + t.id)}>
+    return `<tr class="row" data-dir="${rowDir}" tabindex="0" role="link" ${A('go', 'transactions/' + t.id)}>
       <td class="meta num" data-label="Ngày">${fmtDate(t.date)}</td>
       <td class="cell-main" data-label="Nội dung"><div class="title">${esc(t.title)}</div>
-          <div class="meta"><span class="tag">${esc(CAT_VI[t.category] || t.category)}</span> · ${esc(nameOf(t.created_by))} tạo
+          <div class="meta" style="margin-top:3px">${catBadge(t.category)} · ${esc(nameOf(t.created_by))} tạo
           ${t.disputed_by ? ` · <span class="tag dispute">Đang tranh chấp</span>` : ''}</div></td>
       <td class="num" data-label="Tổng">${vnd(t.amount)}</td>
       <td data-label="Người trả">${esc(nameOf(t.paid_by))}</td>
@@ -2204,8 +2613,8 @@ function txnTable(list){
       <td data-label="Trạng thái"><span class="status"><i class="dot ${st === 'SETTLED' ? 'done' : st === 'OPEN' ? 'open' : 'part'}"></i>${STATUS_VI[st]}</span>
         ${pend ? `<span class="tag" style="margin-left:6px">Chờ xác nhận</span>` : ''}</td>
       <td data-act="noop">${pend
-        ? (canConfirmSettlement(pend) ? `<button class="btn sm primary" type="button" ${A('confirmSettlement', pend.id)}>Xác nhận nhận</button>` : '')
-        : (canMarkPaid(t) ? `<button class="btn sm" type="button" ${A('markPaid', t.id)}>Xác nhận trả</button>` : '')}</td>
+        ? (canConfirmSettlement(pend) ? `<button class="btn sm primary" type="button" ${A('confirmSettlement', pend.id)}>${svgIc('ic-check', 14)}Xác nhận nhận</button>` : '')
+        : (canMarkPaid(t) ? `<button class="btn sm" type="button" ${A('markPaid', t.id)}>${svgIc('ic-check', 14)}Xác nhận trả</button>` : '')}</td>
     </tr>`;
   }).join('')}</tbody></table>`;
 }
@@ -2213,6 +2622,13 @@ function txnTable(list){
 function getFilteredMyTxns(){
   let list = sortedMyTxns();
   if (uiFilter.status !== 'ALL') list = list.filter(t => statusOf(t) === uiFilter.status);
+  if (uiFilter.cat && uiFilter.cat !== 'ALL'){
+    if (uiFilter.cat === 'DISPUTED') list = list.filter(t => !!t.disputed_by);
+    else list = list.filter(t => (CATEGORIES.includes(t.category) ? t.category : 'Other') === uiFilter.cat);
+  }
+  if (uiFilter.txnMonth && uiFilter.txnMonth !== 'ALL'){
+    list = list.filter(t => monthKeyOf(t.date || t.created_at) === uiFilter.txnMonth);
+  }
   if (uiFilter.q){
     const q = V.fold(uiFilter.q);
     if (q){
@@ -2225,16 +2641,80 @@ function getFilteredMyTxns(){
   return list;
 }
 
+function isTxnFilterActive(){
+  return !!(uiFilter.q.trim() || uiFilter.status !== 'ALL' || (uiFilter.cat && uiFilter.cat !== 'ALL') || (uiFilter.txnMonth && uiFilter.txnMonth !== 'ALL'));
+}
+
+function renderTxnFilterSummary(list){
+  const totalAll = myTxns().length;
+  if (!totalAll) return '';
+  let sumAmt = 0, sumShare = 0;
+  for (const t of list){
+    sumAmt += t.amount;
+    sumShare += (split(t.amount, t.paid_by, pairIdOf(t))[me.username] || 0);
+  }
+  return `<div class="filter-summary">
+    <span>Hiển thị <b>${list.length}</b>/${totalAll} khoản · Tổng chi: <b>${vnd(sumAmt)}</b> · Phần bạn: <b>${vnd(sumShare)}</b></span>
+    <span class="fs-actions">
+      ${isTxnFilterActive() ? `<button type="button" class="btn sm" ${A('resetTxnFilters')}>Xóa bộ lọc</button>` : ''}
+      ${list.length ? `<button type="button" class="btn sm" ${A('exportTxnsCSV')}>${svgIc('ic-download', 14)} Xuất CSV</button>` : ''}
+    </span>
+  </div>`;
+}
+
 function renderTxnListBody(){
   const list = getFilteredMyTxns();
-  return list.length
+  return renderTxnFilterSummary(list) + `<div class="panel">${list.length
     ? `<div class="tbl-wrap">${txnTable(list)}</div>`
-    : `<div class="empty"><div class="empty-ic">${svgIc('ic-list', 18)}</div><b>Không có giao dịch phù hợp</b>Thử đổi bộ lọc hoặc ghi một khoản mới.</div>`;
+    : `<div class="empty"><div class="empty-ic">${svgIc('ic-list', 18)}</div><b>Không có giao dịch phù hợp</b>Thử đổi bộ lọc hoặc ghi một khoản mới.</div>`}</div>`;
+}
+
+function csvCell(val){
+  let s = String(val ?? '').replace(/\r?\n/g, ' ');
+  // Chống CSV Formula Injection khi mở bằng Excel/Google Sheets
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function exportTxnsCSV(){
+  if (!peer) return toast('Chưa chọn sổ chung');
+  const list = getFilteredMyTxns();
+  if (!list.length) return toast('Không có giao dịch nào để xuất');
+  const head = ['Ngày','Nội dung','Danh mục','Tổng tiền (VND)','Người ứng','Phần bạn (VND)','Còn lại (VND)','Trạng thái','Ghi chú'];
+  const lines = [head.map(csvCell).join(',')];
+  for (const t of list){
+    const pid = pairIdOf(t);
+    const myShare = split(t.amount, t.paid_by, pid)[me.username] || 0;
+    lines.push([
+      t.date || '',
+      t.title || '',
+      CAT_VI[t.category] || t.category || '',
+      t.amount,
+      nameOf(t.paid_by),
+      myShare,
+      remainOf(t),
+      STATUS_VI[statusOf(t)] || statusOf(t),
+      t.note || ''
+    ].map(csvCell).join(','));
+  }
+  if (typeof document !== 'undefined'){
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type:'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `sochung-${me.username}-${peer}-${localISODate()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  toast(`Đã xuất ${list.length} giao dịch ra CSV`);
 }
 
 let _searchDebounceTimer = 0;
 function onTxnSearchInput(val){
   uiFilter.q = String(val ?? '');
+  const clr = el('txnSearchClear');
+  if (clr) clr.style.display = uiFilter.q ? '' : 'none';
   if (_isComposing) return;
   if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
   _searchDebounceTimer = setTimeout(() => {
@@ -2242,13 +2722,43 @@ function onTxnSearchInput(val){
     const box = el('txnListWrap');
     if (box) box.innerHTML = renderTxnListBody();
     else scheduleRender({ forceMain:true });
-  }, 150);
+  }, 140);
+}
+function clearTxnSearch(){
+  uiFilter.q = '';
+  const inp = el('txnSearchInput');
+  if (inp){ inp.value = ''; inp.focus(); }
+  const clr = el('txnSearchClear');
+  if (clr) clr.style.display = 'none';
+  const box = el('txnListWrap');
+  if (box) box.innerHTML = renderTxnListBody();
+  else scheduleRender({ forceMain:true });
 }
 function onTxnSortChange(val){
   if (['new','old','high','low'].includes(val)) uiFilter.sort = val;
   const box = el('txnListWrap');
   if (box) box.innerHTML = renderTxnListBody();
   else scheduleRender({ forceMain:true });
+}
+function onTxnCatChange(val){
+  if (val === 'ALL' || val === 'DISPUTED' || CATEGORIES.includes(val)) uiFilter.cat = val;
+  const box = el('txnListWrap');
+  if (box) box.innerHTML = renderTxnListBody();
+  else scheduleRender({ forceMain:true });
+}
+function onTxnMonthChange(val){
+  uiFilter.txnMonth = val || 'ALL';
+  const box = el('txnListWrap');
+  if (box) box.innerHTML = renderTxnListBody();
+  else scheduleRender({ forceMain:true });
+}
+function resetTxnFilters(){
+  uiFilter.q = '';
+  uiFilter.status = 'ALL';
+  uiFilter.cat = 'ALL';
+  uiFilter.txnMonth = 'ALL';
+  uiFilter.sort = 'new';
+  scheduleRender({ forceMain:true });
 }
 function setTxnStatusFilter(st){
   if (['ALL','OPEN','PARTIALLY_SETTLED','SETTLED'].includes(st)) uiFilter.status = st;
@@ -2258,28 +2768,43 @@ function setTxnStatusFilter(st){
 function vTransactions(){
   if (!peer) return noPeerView('Giao dịch');
   const chips = [['ALL','Tất cả'],['OPEN','Chưa trả'],['PARTIALLY_SETTLED','Trả một phần'],['SETTLED','Đã xong']];
+  const months = [...new Set(myTxns().map(t => monthKeyOf(t.date || t.created_at)).filter(Boolean))].sort().reverse();
+  if (uiFilter.txnMonth !== 'ALL' && !months.includes(uiFilter.txnMonth)) uiFilter.txnMonth = 'ALL';
 
   return `
   <div class="page-head">
     <div><h2>Giao dịch</h2><p>Sổ với ${esc(nameOf(peer))} · ${myTxns().length} khoản đã ghi</p></div>
     <div class="actions">
       ${isActiveFriend(peer) ? `
-      <button class="btn" type="button" ${A('openQuickAdd')}>Ghi nhanh</button>
-      <a class="btn primary" href="#/new">+ Giao dịch mới</a>` : `<span class="tag">Đã hủy kết bạn · chỉ xem lại</span>`}
+      <button class="btn" type="button" ${A('openQuickAdd')}>${svgIc('ic-bolt', 15)}Ghi nhanh</button>
+      <a class="btn primary" href="#/new">${svgIc('ic-plus', 15)}Giao dịch mới</a>` : `<span class="tag">Đã hủy kết bạn · chỉ xem lại</span>`}
     </div>
   </div>
   ${peerBar()}
   <div class="toolbar">
-    <input class="input" id="txnSearchInput" placeholder="Tìm theo nội dung hoặc ghi chú (có hoặc không dấu)…" value="${esc(uiFilter.q)}"
-      data-on-input="onTxnSearchInput">
-    <select class="input" style="width:auto" data-on-change="onTxnSortChange" aria-label="Sắp xếp giao dịch">
+    <div class="search-wrap">
+      <span class="s-ic">${svgIc('ic-search', 15)}</span>
+      <input class="input" id="txnSearchInput" data-filter-ctrl="1" placeholder="Tìm theo nội dung hoặc ghi chú (có hoặc không dấu)…" value="${esc(uiFilter.q)}"
+        data-on-input="onTxnSearchInput">
+      <button type="button" class="search-clear" id="txnSearchClear" style="${uiFilter.q ? '' : 'display:none'}" ${A('clearTxnSearch')} aria-label="Xóa tìm kiếm">✕</button>
+    </div>
+    <select class="input" style="width:auto" data-filter-ctrl="1" data-on-change="onTxnCatChange" aria-label="Lọc theo danh mục">
+      <option value="ALL" ${uiFilter.cat === 'ALL' ? 'selected' : ''}>Mọi danh mục</option>
+      ${CATEGORIES.map(c => `<option value="${c}" ${uiFilter.cat === c ? 'selected' : ''}>${esc(CAT_VI[c])}</option>`).join('')}
+      <option value="DISPUTED" ${uiFilter.cat === 'DISPUTED' ? 'selected' : ''}>Đang báo sai</option>
+    </select>
+    ${months.length ? `<select class="input" style="width:auto" data-filter-ctrl="1" data-on-change="onTxnMonthChange" aria-label="Lọc theo tháng">
+      <option value="ALL" ${uiFilter.txnMonth === 'ALL' ? 'selected' : ''}>Mọi tháng</option>
+      ${months.map(m => `<option value="${esc(m)}" ${uiFilter.txnMonth === m ? 'selected' : ''}>Tháng ${esc(m)}</option>`).join('')}
+    </select>` : ''}
+    <select class="input" style="width:auto" data-filter-ctrl="1" data-on-change="onTxnSortChange" aria-label="Sắp xếp giao dịch">
       ${[['new','Mới nhất'],['old','Cũ nhất'],['high','Tiền nhiều nhất'],['low','Tiền ít nhất']]
         .map(([v, t]) => `<option value="${v}" ${uiFilter.sort === v ? 'selected' : ''}>${t}</option>`).join('')}
     </select>
     <div class="chips">${chips.map(([v, t]) =>
       `<button type="button" class="chip ${uiFilter.status === v ? 'on' : ''}" ${A('setTxnStatusFilter', v)}>${t}</button>`).join('')}</div>
   </div>
-  <div class="panel" id="txnListWrap">${renderTxnListBody()}</div>`;
+  <div id="txnListWrap">${renderTxnListBody()}</div>`;
 }
 
 /* ---- detail [D-09, U-11, F-10] ---- */
@@ -2311,15 +2836,15 @@ function vDetail(){
   <div class="page-head">
     <div><p style="margin:0 0 4px"><a href="#/transactions" style="color:var(--muted);text-decoration:none">← Giao dịch</a></p>
       <h2>${esc(t.title)}</h2>
-      <p><span class="tag">${esc(CAT_VI[t.category] || t.category)}</span> · ${fmtDate(t.date)} · ${esc(nameOf(t.created_by))} tạo
+      <p>${catBadge(t.category)} · ${fmtDate(t.date)} · ${esc(nameOf(t.created_by))} tạo
       ${t.edited_at ? ` · sửa lần cuối ${fmtDT(t.edited_at)} bởi ${esc(nameOf(t.edited_by))}` : ''}
       ${t.disputed_by ? ` · <span class="tag dispute">Đang tranh chấp (${esc(nameOf(t.disputed_by))})</span>` : ''}</p></div>
     <div class="actions">
-      ${(!pendingOutgoingFor(t) && canMarkPaid(t)) ? `<button class="btn primary" type="button" ${A('markPaid', t.id)}>Xác nhận đã trả</button>` : ''}
-      ${canDispute ? `<button class="btn" type="button" ${A('openDisputeModal', t.id)}>Báo sai</button>` : ''}
+      ${(!pendingOutgoingFor(t) && canMarkPaid(t)) ? `<button class="btn primary" type="button" ${A('markPaid', t.id)}>${svgIc('ic-check', 15)}Xác nhận đã trả</button>` : ''}
+      ${canDispute ? `<button class="btn" type="button" ${A('openDisputeModal', t.id)}>${svgIc('ic-alert', 15)}Báo sai</button>` : ''}
       ${canClearDispute ? `<button class="btn" type="button" ${A('clearDispute', t.id)}>Gỡ báo sai</button>` : ''}
-      ${canEdit(t) ? `<button class="btn" type="button" ${A('go', 'new', t.id)}>Sửa</button>` : ''}
-      ${canDelete(t) ? `<button class="btn danger" type="button" ${A('confirmDelete', t.id)}>Xóa</button>` : ''}
+      ${canEdit(t) ? `<button class="btn" type="button" ${A('go', 'new', t.id)}>${svgIc('ic-edit', 15)}Sửa</button>` : ''}
+      ${canDelete(t) ? `<button class="btn danger" type="button" ${A('confirmDelete', t.id)}>${svgIc('ic-trash', 15)}Xóa</button>` : ''}
     </div>
   </div>
 
@@ -2421,27 +2946,25 @@ function vNew(){
     <div class="panel"><div class="body">
       <input type="hidden" id="f_pair" value="${esc(pid)}">
       <div class="field"><label for="f_title">Nội dung</label>
-        <input class="input" id="f_title" maxlength="80" placeholder="Ăn tối, Grab, mua nước…" value="${esc(t ? t.title : '')}"></div>
-      <div class="two">
-        <div class="field"><label for="f_amount">Số tiền (VND)</label>
-          <input class="input num" id="f_amount" inputmode="numeric" placeholder="200.000" value="${t ? t.amount : ''}"></div>
-        <div class="field"><label for="f_cat">Danh mục</label>
-          <select class="input" id="f_cat">${CATEGORIES.map(c =>
-            `<option value="${c}" ${t && t.category === c ? 'selected' : ''}>${esc(CAT_VI[c])}</option>`).join('')}</select></div>
+        <input class="input" id="f_title" maxlength="80" placeholder="Ăn tối, Trà sữa, Grab…" value="${esc(t ? t.title : '')}"></div>
+      <div class="field"><label>Danh mục <span class="auto-cat-tag" id="f_cat_autotag"></span></label>
+        ${renderCatPicker('f_cat', t ? t.category : 'Food', !!t)}
       </div>
       <div class="two">
+        <div class="field"><label for="f_amount">Số tiền (VND)</label>
+          <input class="input num" id="f_amount" inputmode="numeric" placeholder="200.000" value="${t ? fmtInputNum(t.amount) : ''}"></div>
         <div class="field"><label for="f_paid">Ai đã trả</label>
           <select class="input" id="f_paid" ${lockPayer ? 'disabled' : ''}>${[pa, pb].map(u =>
             `<option value="${esc(u)}" ${(t ? t.paid_by : me.username) === u ? 'selected' : ''}>${esc(nameOf(u))}</option>`).join('')}</select>
           ${lockPayer ? `<div class="meta" style="margin-top:4px">Đã có lịch sử thanh toán nên không thể đổi người ứng tiền.</div>` : ''}</div>
-        <div class="field"><label for="f_date">Ngày</label>
-          <input class="input" id="f_date" type="date" min="2000-01-01" max="${localISODate(maxDate)}" value="${esc(t ? t.date : localISODate())}"></div>
       </div>
+      <div class="field"><label for="f_date">Ngày</label>
+        <input class="input" id="f_date" type="date" min="2000-01-01" max="${localISODate(maxDate)}" value="${esc(t ? t.date : localISODate())}"></div>
       <div class="field"><label for="f_note">Ghi chú (tùy chọn)</label>
         <textarea class="input" id="f_note" rows="2" maxlength="500" placeholder="Mua đồ ăn sau khi học">${esc(t ? t.note || '' : '')}</textarea></div>
       <div id="f_err"></div>
       <div style="display:flex;gap:8px">
-        <button class="btn primary" type="button" ${A('submitTxn', t ? t.id : null)}>${t ? 'Lưu thay đổi' : 'Thêm giao dịch'}</button>
+        <button class="btn primary" type="button" ${A('submitTxn', t ? t.id : null)}>${svgIc('ic-check', 15)}${t ? 'Lưu thay đổi' : 'Thêm giao dịch'}</button>
         <a class="btn" href="#/${t ? 'transactions/' + encodeURIComponent(t.id) : 'transactions'}">Hủy</a>
       </div>
     </div></div>
@@ -2601,10 +3124,13 @@ function openQuickAdd(){
   if (!peer) return toast('Kết bạn để bắt đầu ghi chi tiêu chung');
   if (!isActiveFriend(peer)) return toast(`Đã hủy kết bạn với ${nameOf(peer)}, không thể ghi giao dịch mới`);
   modal(`<div class="sheet-grab" aria-hidden="true"></div>
-  <header><h3 id="modalTitle">Ghi nhanh</h3><button class="x" type="button" ${A('closeModal')} aria-label="Đóng">✕</button></header>
+  <header><h3 id="modalTitle">${svgIc('ic-bolt', 16)} Ghi nhanh</h3><button class="x" type="button" ${A('closeModal')} aria-label="Đóng">✕</button></header>
   <div class="body">
     <div class="field"><label for="q_title">Chi gì?</label>
-      <input class="input" id="q_title" maxlength="80" placeholder="Ăn sáng"></div>
+      <input class="input" id="q_title" maxlength="80" placeholder="Ăn sáng, Trà sữa, Grab…"></div>
+    <div class="field"><label>Danh mục <span class="auto-cat-tag" id="q_cat_autotag"></span></label>
+      ${renderCatPicker('q_cat', 'Food', false)}
+    </div>
     <div class="two">
       <div class="field"><label for="q_amount">Bao nhiêu?</label>
         <input class="input num" id="q_amount" inputmode="numeric" placeholder="50.000"></div>
@@ -2615,7 +3141,7 @@ function openQuickAdd(){
     <div id="q_prev"></div><div id="q_err"></div>
   </div>
   <footer><button class="btn" type="button" ${A('closeModal')}>Hủy</button>
-  <button class="btn primary" type="button" ${A('quickSubmit')}>Thêm giao dịch</button></footer>`);
+  <button class="btn primary" type="button" ${A('quickSubmit')}>${svgIc('ic-check', 15)}Thêm giao dịch</button></footer>`);
   const upd = () => {
     const mRes = V.money(el('q_amount') ? el('q_amount').value : '');
     const a = mRes.ok ? mRes.value : 0;
@@ -2639,6 +3165,7 @@ async function quickSubmit(_arg, _ctx){
     const title = V.text(el('q_title') ? el('q_title').value : '', { max:80 });
     const moneyRes = V.money(el('q_amount') ? el('q_amount').value : '');
     const paid_by = el('q_paid') ? el('q_paid').value : '';
+    const cat = (el('q_cat') && V.enum(el('q_cat').value, CATEGORIES)) ? el('q_cat').value : (guessCategoryFromTitle(title) || 'Other');
     if (!title || !moneyRes.ok || (paid_by !== me.username && paid_by !== peer)){
       const msg = !title ? 'Cần nhập nội dung.' : (!moneyRes.ok ? moneyRes.error : 'Người trả không hợp lệ.');
       if (el('q_err')) el('q_err').innerHTML = `<div class="err">${esc(msg)}</div>`;
@@ -2649,7 +3176,7 @@ async function quickSubmit(_arg, _ctx){
     const nid = rid();
     const ts = now();
     await Store.set('txns', nid, {
-      title, category:'Other', amount, paid_by, pair_id:pid,
+      title, category:cat, amount, paid_by, pair_id:pid,
       created_by:me.username, date:localISODate(), note:'', repaid:0, created_at:ts, updated_at:ts
     });
     await log('CREATE', 'transaction', nid, { title, amount });
@@ -2858,7 +3385,7 @@ function openPartial(id){
   <header><h3 id="modalTitle">Trả một phần</h3><button class="x" type="button" ${A('closeModal')} aria-label="Đóng">✕</button></header>
   <div class="body"><p style="margin-top:0;color:var(--muted)">Còn lại ${vnd(remainOf(t))} cho “${esc(t.title)}”.</p>
   <div class="field"><label for="pp">Số tiền trả</label>
-    <input class="input num" id="pp" inputmode="numeric" value="${remainOf(t)}"></div>
+    <input class="input num" id="pp" inputmode="numeric" data-max-amt="${remainOf(t)}" value="${fmtInputNum(remainOf(t))}"></div>
   <div id="pp_err"></div></div>
   <footer><button class="btn" type="button" ${A('closeModal')}>Hủy</button>
   <button class="btn primary" type="button" ${A('doPartial', id)}>Ghi nhận</button></footer>`);
@@ -2915,14 +3442,15 @@ function vSettlements(){
       <button class="btn sm" type="button" ${A('rejectSettlement', s.id, true)}>Hủy yêu cầu</button></div>`;
     }).join('')}
   </div></section>` : ''}
-  <section class="hero">
+  <section class="hero ${b.amount ? (b.debtor === me.username ? 'tone-debit' : 'tone-credit') : 'tone-even'}">
+    <div>${pairBridgeHTML(b)}</div>
     <p class="who-line">${esc(nameOf(me.username))} ↔ ${esc(nameOf(peer))}</p>
     <p class="amount ${b.amount ? (b.debtor === me.username ? 'debit' : 'credit') : ''}">${
       b.amount ? (b.debtor === me.username ? '−' : '+') + vnd(b.amount) : vnd(0)}</p>
     <p class="sub">${b.amount ? esc(b.text) : (open.length ? 'Số dư ròng đã cân bằng (còn các khoản ngược chiều nhau bên dưới).' : 'Không ai nợ ai. Ghi thêm giao dịch khi có khoản chi mới.')}</p>
     <div class="hero-actions">
-      ${canSettleNow ? `<button class="btn primary" type="button" ${A('openSettle')}>Thanh toán ${vnd(b.amount)}</button>` : ''}
-      <a class="btn" href="#/history">Lịch sử trả</a>
+      ${canSettleNow ? `<button class="btn primary" type="button" ${A('openSettle')}>${svgIc('ic-check', 15)}Thanh toán ${vnd(b.amount)}</button>` : ''}
+      <a class="btn" href="#/history">${svgIc('ic-clock', 15)}Lịch sử trả</a>
     </div>
   </section>
   <section class="section panel"><h3>Các khoản còn dang dở (${open.length})</h3>
@@ -2943,7 +3471,7 @@ function openSettle(){
       <div class="l" style="margin-top:8px">Số tiền sẽ được phân bổ vào các giao dịch còn nợ (khoản cũ trước) trong một thao tác nguyên tử.</div>
     </div>
     <div class="field" style="margin-top:14px"><label for="s_amt">Số tiền thanh toán</label>
-      <input class="input num" id="s_amt" inputmode="numeric" value="${b.amount}"></div>
+      <input class="input num" id="s_amt" inputmode="numeric" data-max-amt="${b.amount}" value="${fmtInputNum(b.amount)}"></div>
     <div id="s_err"></div>
   </div>
   <footer><button class="btn" type="button" ${A('closeModal')}>Hủy</button>
@@ -3103,8 +3631,26 @@ function vSettings(){
       <p class="hint">Tên đăng nhập và vai trò do quản trị viên cấp phát.</p>
     </div></div>
     <div class="panel"><h3>Bảo mật</h3><div class="body">
-      <div class="field"><label for="pw1">Mật khẩu hiện tại</label><input class="input" id="pw1" type="password" autocomplete="current-password"></div>
-      <div class="field"><label for="pw2">Mật khẩu mới (tối thiểu ${MIN_PW_LEN} ký tự)</label><input class="input" id="pw2" type="password" autocomplete="new-password"></div>
+      <div class="field"><label for="pw1">Mật khẩu hiện tại</label>
+        <div class="pw-wrap">
+          <input class="input" id="pw1" type="password" autocomplete="current-password">
+          <button class="pw-toggle" type="button" ${A('togglePwField', 'pw1')} aria-label="Hiện mật khẩu">
+            <svg class="ic" width="18" height="18"><use href="#ic-eye"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="field"><label for="pw2">Mật khẩu mới (tối thiểu ${MIN_PW_LEN} ký tự)</label>
+        <div class="pw-wrap">
+          <input class="input" id="pw2" type="password" autocomplete="new-password">
+          <button class="pw-toggle" type="button" ${A('togglePwField', 'pw2')} aria-label="Hiện mật khẩu">
+            <svg class="ic" width="18" height="18"><use href="#ic-eye"/></svg>
+          </button>
+        </div>
+        <div class="pw-meter" id="pwStrength" data-lv="0">
+          <div class="pw-meter-bars"><span class="pw-meter-seg"></span><span class="pw-meter-seg"></span><span class="pw-meter-seg"></span><span class="pw-meter-seg"></span></div>
+          <div class="pw-meter-lbl" id="pwStrengthLbl">Nhập mật khẩu mới để kiểm tra độ mạnh</div>
+        </div>
+      </div>
       <div id="pw_err"></div>
       <button class="btn primary" type="button" ${A('changePw')}>Đổi mật khẩu</button>
       <p class="hint">Mật khẩu được lưu dưới dạng mã băm một chiều trên cơ sở dữ liệu Firebase Realtime Database. Khi bạn đổi mật khẩu, các phiên đăng nhập cũ trên thiết bị khác sẽ tự động hết hiệu lực.</p>
@@ -3119,10 +3665,11 @@ function vSettings(){
       <a class="btn" href="#/history">Lịch sử trả</a>
       <a class="btn" href="#/activity">Nhật ký</a>
       ${canManageUsers() ? `<a class="btn" href="#/admin">Quản trị</a>` : ''}
+      <button class="btn" type="button" ${A('openShortcutsModal')}>${svgIc('ic-kbd', 15)} Phím tắt</button>
     </div>
   </div></section>
   <section class="section panel"><h3>Phiên &amp; Phiên bản</h3><div class="body">
-    <div class="kv"><span>Phiên bản ứng dụng</span><b class="num">v${APP_VERSION} (Sổ chung v4)</b></div>
+    <div class="kv"><span>Phiên bản ứng dụng</span><b class="num">v${APP_VERSION} (Sổ chung v5)</b></div>
     <div class="kv"><span>Trạng thái kết nối</span><b>${Store.online ? 'Đang trực tuyến' : 'Mất kết nối mạng'}</b></div>
     <div style="margin-top:12px"><button class="btn danger" type="button" ${A('logout')}>Đăng xuất</button></div>
   </div></section>`;
@@ -3133,11 +3680,54 @@ function vForceChangePw(){
   <div class="page-head"><div><h2>Đổi mật khẩu bắt buộc</h2>
     <p>Tài khoản của bạn đang dùng mật khẩu tạm hoặc mật khẩu mặc định — vui lòng đặt mật khẩu mới (ít nhất ${MIN_PW_LEN} ký tự) để tiếp tục.</p></div></div>
   <div class="panel"><div class="body">
-    <div class="field"><label for="pw1">Mật khẩu hiện tại</label><input class="input" id="pw1" type="password" autocomplete="current-password"></div>
-    <div class="field"><label for="pw2">Mật khẩu mới (tối thiểu ${MIN_PW_LEN} ký tự)</label><input class="input" id="pw2" type="password" autocomplete="new-password"></div>
+    <div class="field"><label for="pw1">Mật khẩu hiện tại</label>
+      <div class="pw-wrap">
+        <input class="input" id="pw1" type="password" autocomplete="current-password">
+        <button class="pw-toggle" type="button" ${A('togglePwField', 'pw1')} aria-label="Hiện mật khẩu">
+          <svg class="ic" width="18" height="18"><use href="#ic-eye"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="field"><label for="pw2">Mật khẩu mới (tối thiểu ${MIN_PW_LEN} ký tự)</label>
+      <div class="pw-wrap">
+        <input class="input" id="pw2" type="password" autocomplete="new-password">
+        <button class="pw-toggle" type="button" ${A('togglePwField', 'pw2')} aria-label="Hiện mật khẩu">
+          <svg class="ic" width="18" height="18"><use href="#ic-eye"/></svg>
+        </button>
+      </div>
+      <div class="pw-meter" id="pwStrength" data-lv="0">
+        <div class="pw-meter-bars"><span class="pw-meter-seg"></span><span class="pw-meter-seg"></span><span class="pw-meter-seg"></span><span class="pw-meter-seg"></span></div>
+        <div class="pw-meter-lbl" id="pwStrengthLbl">Nhập mật khẩu mới để kiểm tra độ mạnh</div>
+      </div>
+    </div>
     <div id="pw_err"></div>
     <button class="btn primary" type="button" ${A('changePw')}>Lưu mật khẩu mới</button>
   </div></div>`;
+}
+
+function evalPasswordStrength(pw, username){
+  const s = String(pw ?? '');
+  if (!s) return { level:0, label:'Nhập mật khẩu mới để kiểm tra độ mạnh' };
+  const err = validateNewPassword(s, username);
+  if (err) return { level:1, label:err };
+  let score = 2;
+  const variety = [/[a-z]/.test(s), /[A-Z]/.test(s), /\d/.test(s), /[^A-Za-z0-9]/.test(s)].filter(Boolean).length;
+  if (s.length >= 10 && variety >= 2) score = 3;
+  if (s.length >= 12 && variety >= 3) score = 4;
+  const labels = {
+    2: 'Đạt chuẩn cơ bản (gợi ý thêm chữ hoa/số để mạnh hơn)',
+    3: 'Mật khẩu khá mạnh',
+    4: 'Mật khẩu rất mạnh'
+  };
+  return { level:score, label:labels[score] };
+}
+
+function updatePwStrengthUI(val){
+  const meter = el('pwStrength'), lbl = el('pwStrengthLbl');
+  if (!meter || !lbl) return;
+  const res = evalPasswordStrength(val, me ? me.username : '');
+  meter.setAttribute('data-lv', String(res.level));
+  lbl.textContent = res.label;
 }
 
 async function changePw(_arg, _ctx){
@@ -3174,6 +3764,7 @@ async function changePw(_arg, _ctx){
       if (el('pw_err')) el('pw_err').innerHTML = '';
       if (el('pw1')) el('pw1').value = '';
       if (el('pw2')) el('pw2').value = '';
+      updatePwStrengthUI('');
       toast('Đã đổi mật khẩu thành công');
     }
   }, _ctx && _ctx.node);
@@ -3552,20 +4143,19 @@ function openGroupTxn(gid){
   <header><h3 id="modalTitle">Ghi chi tiêu nhóm</h3><button class="x" type="button" ${A('closeModal')} aria-label="Đóng">✕</button></header>
   <div class="body">
     <div class="field"><label for="gt_title">Nội dung</label>
-      <input class="input" id="gt_title" maxlength="80" placeholder="Ăn tối cả nhóm"></div>
+      <input class="input" id="gt_title" maxlength="80" placeholder="Ăn tối cả nhóm, Taxi…"></div>
+    <div class="field"><label>Danh mục <span class="auto-cat-tag" id="gt_cat_autotag"></span></label>
+      ${renderCatPicker('gt_cat', 'Food', false)}
+    </div>
     <div class="two">
       <div class="field"><label for="gt_amount">Số tiền (VND)</label>
         <input class="input num" id="gt_amount" inputmode="numeric" placeholder="500.000"></div>
-      <div class="field"><label for="gt_cat">Danh mục</label>
-        <select class="input" id="gt_cat">${CATEGORIES.map(c => `<option value="${c}">${esc(CAT_VI[c])}</option>`).join('')}</select></div>
-    </div>
-    <div class="two">
       <div class="field"><label for="gt_paid">Ai đã ứng tiền</label>
         <select class="input" id="gt_paid">${mem.map(u =>
           `<option value="${esc(u)}" ${u === me.username ? 'selected' : ''}>${esc(nameOf(u))}</option>`).join('')}</select></div>
-      <div class="field"><label for="gt_date">Ngày</label>
-        <input class="input" id="gt_date" type="date" min="2000-01-01" max="${localISODate(maxDate)}" value="${localISODate()}"></div>
     </div>
+    <div class="field"><label for="gt_date">Ngày</label>
+      <input class="input" id="gt_date" type="date" min="2000-01-01" max="${localISODate(maxDate)}" value="${localISODate()}"></div>
     <p class="hint" style="margin-top:0">Mặc định chia đều cho mọi thành viên đang hoạt động. Mỗi người có thể bấm
     "Không tham gia" cho riêng khoản này, miễn là chưa ai báo đã trả.</p>
     <div id="gt_err"></div>
@@ -4056,11 +4646,11 @@ function vBudget(){
   <div class="grid cards">
   ${rows.map(r => `
     <div class="panel"><div class="body">
-      <div class="kv"><span>${esc(CAT_VI[r.c])}</span>
+      <div class="kv"><span>${catBadge(r.c)}</span>
       <b class="num" style="color:var(--${r.over ? 'debit' : 'text'})">${vnd(r.spent)}${r.limit ? ' / ' + vnd(r.limit) : ''}</b></div>
       <div class="progress" role="progressbar" aria-label="Ngân sách ${esc(CAT_VI[r.c])}" aria-valuenow="${r.pct}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar ${r.over ? 'over' : ''}" style="width:${r.pct}%"></div></div>
       <div class="field" style="margin-top:12px;margin-bottom:0"><label>Hạn mức tháng này</label>
-        <input class="input num" inputmode="numeric" placeholder="Chưa đặt" value="${r.limit || ''}"
+        <input class="input num" inputmode="numeric" data-no-chips="1" placeholder="Chưa đặt" value="${r.limit ? fmtInputNum(r.limit) : ''}"
           data-on-change="saveBudget" data-cat="${esc(r.c)}"></div>
     </div></div>`).join('')}
   </div>`;
@@ -4713,9 +5303,10 @@ function modal(html){
   if (!root) return;
   root.innerHTML = `<div class="scrim" data-act="scrimClose">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">${html}</div></div>`;
+  enhanceMoneyInputs(root);
   if (typeof document !== 'undefined'){
     document.body.classList.add('modal-open');
-    const firstInput = root.querySelector('input:not([type="hidden"]),select,textarea,button:not(.x)');
+    const firstInput = root.querySelector('input:not([type="hidden"]),select,textarea,button:not(.x):not(.amt-chip)');
     if (firstInput && typeof firstInput.focus === 'function'){
       setTimeout(() => firstInput.focus(), 10);
     }
@@ -4802,11 +5393,7 @@ if (typeof window !== 'undefined'){
     route = parseHash();
     closeModal();
     window.scrollTo(0, 0);
-    const mainEl = el('main');
-    if (mainEl){
-      mainEl.classList.add('enter');
-      setTimeout(() => mainEl.classList.remove('enter'), 720);
-    }
+    triggerMainEnter();
     scheduleRender({ forceMain:true });
   });
   // [U-22] Vẽ lại biểu đồ khi xoay màn hình / đổi kích thước
@@ -4818,15 +5405,140 @@ if (typeof window !== 'undefined'){
   });
 }
 
-/* ---- [U-14, S-05] Hiện/ẩn mật khẩu & cảnh báo Caps Lock ---- */
+/* ---- [U-14, S-05] Hiện/ẩn mật khẩu & Phím tắt bàn phím ---- */
 function toggleLoginPw(){
-  const p = el('p');
-  const btn = el('pwToggleBtn');
+  togglePwField('p', null);
+}
+function togglePwField(inputId, ctx){
+  const p = el(inputId);
+  const btn = (ctx && ctx.node) || (inputId === 'p' ? el('pwToggleBtn') : (p && p.parentElement ? p.parentElement.querySelector('.pw-toggle') : null));
   if (!p || !btn) return;
   const show = p.type === 'password';
   p.type = show ? 'text' : 'password';
   btn.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
   btn.innerHTML = `<svg class="ic" width="18" height="18"><use href="#${show ? 'ic-eye-off' : 'ic-eye'}"/></svg>`;
+}
+function openShortcutsModal(){
+  const items = [
+    ['Ctrl + K', 'Hộp lệnh Tìm & Đi nhanh'],
+    ['H', 'Về trang Tổng quan'],
+    ['Q', 'Mở hộp thoại Ghi nhanh'],
+    ['N', 'Tạo giao dịch mới'],
+    ['/', 'Tìm kiếm giao dịch'],
+    ['M', 'Bật / tắt khung Tin nhắn'],
+    ['Esc', 'Đóng hộp thoại / khung chat'],
+    ['?', 'Mở bảng phím tắt này']
+  ];
+  modal(`<div class="sheet-grab" aria-hidden="true"></div>
+  <header><h3 id="modalTitle">Phím tắt bàn phím</h3><button class="x" type="button" ${A('closeModal')} aria-label="Đóng">✕</button></header>
+  <div class="body">
+    <p class="hint" style="margin-top:0">Hoạt động trên máy tính khi con trỏ không nằm trong ô nhập liệu.</p>
+    <div class="kbd-grid">
+      ${items.map(([k, desc]) => `<div class="kbd-row"><span>${esc(desc)}</span><kbd class="key">${esc(k)}</kbd></div>`).join('')}
+    </div>
+  </div>
+  <footer><button class="btn primary" type="button" ${A('closeModal')}>Đã hiểu</button></footer>`);
+}
+
+// [V6] Hộp lệnh Tìm & Đi nhanh (Command Palette · Ctrl+K / ⌘K)
+function buildCommandItems(queryStr){
+  const q = V.fold(queryStr || '');
+  const list = [];
+
+  // 1. Thao tác nhanh
+  const quickActs = [];
+  if (peer && isActiveFriend(peer)){
+    quickActs.push({ grp:'Thao tác nhanh', ic:'ic-bolt', title:'Ghi nhanh giao dịch', sub:'Mở hộp thoại ghi chi tiêu 5 giây', act:'cmdQuickAdd', arg:'' });
+    quickActs.push({ grp:'Thao tác nhanh', ic:'ic-plus', title:'Tạo giao dịch đầy đủ', sub:'Chọn ngày, ghi chú, xem trước chia đôi', act:'cmdNav', arg:'new' });
+  }
+  quickActs.push({ grp:'Thao tác nhanh', ic:_privacyOn ? 'ic-eye' : 'ic-eye-off', title:_privacyOn ? 'Hiện lại số dư tiền' : 'Ẩn số dư riêng tư', sub:'Che mờ số tiền nơi đông người', act:'cmdTogglePriv', arg:'' });
+  quickActs.push({ grp:'Thao tác nhanh', ic:'ic-chat', title:'Mở khung Tin nhắn', sub:'Trò chuyện với bạn bè', act:'cmdChat', arg:'' });
+  for (const it of quickActs){
+    if (!q || V.fold(it.title + ' ' + it.sub).includes(q)) list.push(it);
+  }
+
+  // 2. Bạn bè / Đổi sổ chung
+  for (const u of acceptedFriends()){
+    const title = `Mở sổ chung với ${nameOf(u)}`;
+    const sub = u === peer ? 'Đang mở' : `@${u}`;
+    if (!q || V.fold(title + ' ' + u).includes(q)){
+      list.push({ grp:'Sổ bạn bè', ic:'ic-users', title, sub, act:'cmdPeer', arg:u });
+    }
+  }
+
+  // 3. Điều hướng các trang
+  for (const n of NAV){
+    if (n.admin && !canManageUsers()) continue;
+    if (lockedPage(n.p)) continue;
+    if (!q || V.fold(n.t + ' ' + n.grp).includes(q)){
+      list.push({ grp:'Đi tới trang', ic:n.ic, title:n.t, sub:n.grp, act:'cmdNav', arg:n.p });
+    }
+  }
+
+  // 4. Giao dịch trong sổ đang mở (hiện khi có từ khoá hoặc top 4 gần nhất)
+  const txns = sortedMyTxns();
+  const matchedTxns = q
+    ? txns.filter(t => V.fold(t.title + ' ' + (CAT_VI[t.category] || '') + ' ' + (t.note || '')).includes(q)).slice(0, 6)
+    : txns.slice(0, 3);
+  for (const t of matchedTxns){
+    list.push({
+      grp:'Giao dịch gần đây',
+      ic: CAT_IC[t.category] || 'ic-list',
+      title: t.title,
+      sub: `${vnd(t.amount)} · ${fmtDate(t.date)}`,
+      act: 'cmdTxn',
+      arg: t.id
+    });
+  }
+  return list;
+}
+
+function renderCommandListHTML(queryStr){
+  const items = buildCommandItems(queryStr);
+  if (!items.length){
+    return `<div class="empty" style="padding:24px 10px"><b>Không tìm thấy kết quả</b>Thử gõ tên trang, tên bạn bè hoặc tên món chi tiêu.</div>`;
+  }
+  let html = '', lastGrp = '';
+  for (const it of items){
+    if (it.grp !== lastGrp){
+      html += `<div class="cmd-group-lbl">${esc(it.grp)}</div>`;
+      lastGrp = it.grp;
+    }
+    html += `<button type="button" class="cmd-item" ${A('runCmdItem', it.act, it.arg)}>
+      <span class="ci-left"><span class="ci-ic">${svgIc(it.ic, 15)}</span><span>${esc(it.title)}</span></span>
+      <span class="ci-sub">${esc(it.sub)}</span>
+    </button>`;
+  }
+  return html;
+}
+
+function openCommandPalette(){
+  if (!me || mustChangePw) return;
+  modal(`<div class="sheet-grab" aria-hidden="true"></div>
+  <header><h3 id="modalTitle">Tìm &amp; Đi nhanh</h3><button class="x" type="button" ${A('closeModal')} aria-label="Đóng">✕</button></header>
+  <div class="body" style="padding-top:14px">
+    <div class="cmd-search-box">
+      ${svgIc('ic-search', 17)}
+      <input class="input" id="cmdQueryInput" placeholder="Gõ tên trang, giao dịch, bạn bè hoặc thao tác…" autocomplete="off" data-on-input="onCmdQueryInput">
+    </div>
+    <div class="cmd-list" id="cmdListBox">${renderCommandListHTML('')}</div>
+  </div>`);
+  if (el('cmdQueryInput')) el('cmdQueryInput').focus();
+}
+
+function onCmdQueryInput(val){
+  const box = el('cmdListBox');
+  if (box) box.innerHTML = renderCommandListHTML(val);
+}
+
+function runCmdItem(kind, arg){
+  closeModal();
+  if (kind === 'cmdQuickAdd') openQuickAdd();
+  else if (kind === 'cmdTogglePriv') togglePrivacyMode();
+  else if (kind === 'cmdChat') openChat();
+  else if (kind === 'cmdPeer') switchPeer(arg);
+  else if (kind === 'cmdNav') go(arg);
+  else if (kind === 'cmdTxn') go('transactions/' + arg);
 }
 function reloadPage(){
   if (typeof location !== 'undefined') location.reload();
@@ -4837,6 +5549,7 @@ registerActions({
   noop: () => {},
   go,
   switchPeer,
+  switchPeerFromSheet,
   openChat,
   closeChat,
   backToThreads,
@@ -4845,6 +5558,9 @@ registerActions({
   openMoreSheet,
   openQuickAdd,
   quickSubmit,
+  pickQuickAmount,
+  pickQuickDate,
+  selectCategoryPill,
   submitTxn,
   markPaid,
   confirmSettlement,
@@ -4854,6 +5570,10 @@ registerActions({
   openSettle,
   doSettle,
   setTxnStatusFilter,
+  clearTxnSearch,
+  resetTxnFilters,
+  exportTxnsCSV,
+  setStatsRange,
   setHistoryMonth,
   changePw,
   logout,
@@ -4900,14 +5620,23 @@ registerActions({
   closeModal,
   scrimClose,
   toggleLoginPw,
+  togglePwField,
+  togglePrivacyMode,
+  openCommandPalette,
+  runCmdItem,
+  openShortcutsModal,
   reloadPage
 });
 
 const INPUT_HANDLERS = {
-  onTxnSearchInput
+  onTxnSearchInput,
+  onChatTextInput,
+  onCmdQueryInput
 };
 const CHANGE_HANDLERS = {
   onTxnSortChange,
+  onTxnCatChange,
+  onTxnMonthChange,
   onBudgetMonthChange,
   saveBudget: (val, node) => saveBudget(node.getAttribute('data-cat'), val),
   onImportFileSelected: (val, node, ev) => onImportFileSelected(val, { node, event:ev })
@@ -4953,7 +5682,65 @@ if (typeof document !== 'undefined'){
         fn(...(Array.isArray(args) ? args : []), { node:t, event:e });
       }
     }
+    // [V6] Tổ hợp Ctrl+K / Cmd+K mở Hộp lệnh Tìm & Đi nhanh từ bất kỳ đâu
+    if (me && !mustChangePw && (e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')){
+      e.preventDefault();
+      openCommandPalette();
+      return;
+    }
+    // [V6] Trong Hộp lệnh, nhấn Enter ở ô tìm kiếm sẽ kích hoạt kết quả đầu tiên
+    if (e.key === 'Enter' && t.id === 'cmdQueryInput' && !_isComposing){
+      const firstBtn = el('cmdListBox') && el('cmdListBox').querySelector('.cmd-item');
+      if (firstBtn){
+        e.preventDefault();
+        firstBtn.click();
+        return;
+      }
+    }
+    // [V5] Phím tắt nhanh trên máy tính khi không gõ trong ô nhập liệu
+    if (me && !mustChangePw && !e.ctrlKey && !e.metaKey && !e.altKey && !_isComposing){
+      const tag = t.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable) return;
+      if (el('modalRoot') && el('modalRoot').innerHTML) return;
+      if (e.key === '?'){
+        e.preventDefault();
+        openShortcutsModal();
+      } else if (e.key === 'q' || e.key === 'Q'){
+        e.preventDefault();
+        openQuickAdd();
+      } else if (e.key === 'n' || e.key === 'N'){
+        e.preventDefault();
+        go('new');
+      } else if (e.key === 'h' || e.key === 'H'){
+        e.preventDefault();
+        go('dashboard');
+      } else if (e.key === 'm' || e.key === 'M'){
+        e.preventDefault();
+        if (chatOpen) closeChat(); else openChat();
+      } else if (e.key === '/'){
+        e.preventDefault();
+        if (route.path !== 'transactions') go('transactions');
+        setTimeout(() => { const s = el('txnSearchInput'); if (s) s.focus(); }, 40);
+      }
+    }
   });
+
+  // [V5] Tương tác chạm / rê chuột cho biểu đồ SVG (.chart-tip)
+  function handleChartTipEvent(e){
+    const g = e.target && e.target.closest ? e.target.closest('[data-tip-l]') : null;
+    if (!g) return;
+    const wrap = g.closest('.chart-wrap');
+    if (!wrap) return;
+    const tip = wrap.querySelector('.chart-tip');
+    if (!tip) return;
+    wrap.querySelectorAll('.is-hot').forEach(n => n.classList.remove('is-hot'));
+    const barOrSlice = g.classList.contains('c-slice') || g.classList.contains('pt') ? g : g.querySelector('.c-bar');
+    if (barOrSlice) barOrSlice.classList.add('is-hot');
+    tip.classList.add('active');
+    tip.innerHTML = `<span>${esc(g.getAttribute('data-tip-l') || '')}</span><b>${esc(g.getAttribute('data-tip-v') || '')}</b>`;
+  }
+  document.addEventListener('pointerover', handleChartTipEvent);
+  document.addEventListener('pointerdown', handleChartTipEvent);
 
   document.addEventListener('input', e => {
     const t = e.target;
@@ -5007,11 +5794,7 @@ async function startApp(user){
   if (lv) lv.style.display = 'none';
   if (av) av.classList.add('on');
   route = parseHash();
-  const mainEl = el('main');
-  if (mainEl){
-    mainEl.classList.add('enter');
-    setTimeout(() => mainEl.classList.remove('enter'), 720);
-  }
+  triggerMainEnter();
   scheduleRender({ forceMain:true });
 
   ALL_WATCH_COLS.forEach(col => {
@@ -5101,13 +5884,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.
 }
 
 /* =========================================================================
-   MỤC 4 & V4 [K6] — pressFX hợp nhất với bộ lập lịch scheduleRender
+   MỤC 4 & V5 — Tactile Luxe Press v2 (Đàn hồi vật lý + Ánh sáng điểm chạm + Sóng Ripple + Vi xúc giác)
    ========================================================================= */
 if (typeof document !== 'undefined'){
   (function pressFX(){
-    const SEL = '.btn,.chip,.chat-btn,.chat-fab,.chat-thread,.nav a,.mobile-nav a,.mnav-btn,.x,.chat-back,tr.row';
-    const HOLD = 220;
-    let cur = null, timer = 0;
+    const SEL = '.btn,.chip,.amt-chip,.date-chip,.cat-opt,.peer-pill,.mtop-peer,.cmd-trigger,.cmd-item,.chat-btn,.chat-fab,.quick-fab,.chat-thread,.nav a,.mobile-nav a,.mnav-btn,.more-item,.card-link,.pw-toggle,.icon-ghost,.x,.chat-back,tr.row';
+    const RIPPLE_SEL = '.btn,.chip,.amt-chip,.date-chip,.cat-opt,.peer-pill,.cmd-item,.more-item,.card-link,.nav a,.mnav-btn';
+    const SPOT_SEL = '.btn,.chip,.more-item,.card-link,.stat,.cat-opt';
+    const HOLD = 110;
+    const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let cur = null, timer = 0, rafSpot = 0, lastMoveEv = null;
 
     function flush(){
       _pressHoldBusy = false;
@@ -5116,12 +5902,38 @@ if (typeof document !== 'undefined'){
         renderNow({ bypassPress:true });
       }
     }
-    function down(node){
+    function spawnRipple(node, ev){
+      if (reduceMotion() || !node.matches || !node.matches(RIPPLE_SEL)) return;
+      const rect = node.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = ev.clientX - rect.left;
+      const y = ev.clientY - rect.top;
+      const size = Math.max(rect.width, rect.height) * 1.15;
+      const wave = document.createElement('span');
+      wave.className = 'press-wave';
+      wave.setAttribute('aria-hidden', 'true');
+      wave.style.setProperty('--rx', x.toFixed(1) + 'px');
+      wave.style.setProperty('--ry', y.toFixed(1) + 'px');
+      wave.style.setProperty('--rw', Math.min(260, Math.max(64, size)).toFixed(1) + 'px');
+      node.appendChild(wave);
+      const clean = () => { if (wave.parentNode) wave.parentNode.removeChild(wave); };
+      wave.addEventListener('animationend', clean, { once:true });
+      setTimeout(clean, 600);
+    }
+    function maybeHaptic(node, ev){
+      if (ev.pointerType !== 'touch' || reduceMotion()) return;
+      if (node.classList && (node.classList.contains('primary') || node.classList.contains('danger') || node.classList.contains('quick-fab'))){
+        try { if (navigator.vibrate) navigator.vibrate(8); } catch (_){}
+      }
+    }
+    function down(node, ev){
       if (cur) cur.classList.remove('is-press');
       cur = node;
       _pressHoldBusy = true;
       clearTimeout(timer);
       node.classList.add('is-press');
+      spawnRipple(node, ev);
+      maybeHaptic(node, ev);
     }
     function up(){
       if (!cur && !_pressHoldBusy) return;
@@ -5134,11 +5946,39 @@ if (typeof document !== 'undefined'){
     document.addEventListener('pointerdown', e => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const start = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
-      const node = start && start.closest ? start.closest(SEL) : null;
+      if (!start || !start.closest) return;
+      const node = start.closest(SEL);
       if (!node) return;
+      // Không kích hoạt nháy hàng tr.row khi bấm vào ô hành động trống [data-act="noop"]
+      if (node.tagName === 'TR' && start.closest('[data-act="noop"]')) return;
       if (node.disabled || node.getAttribute('aria-disabled') === 'true') return;
-      down(node);
+      down(node, e);
     }, true);
+
+    document.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      lastMoveEv = e;
+      if (rafSpot) return;
+      rafSpot = requestAnimationFrame(() => {
+        rafSpot = 0;
+        const ev = lastMoveEv;
+        if (!ev || !ev.target || !ev.target.closest) return;
+        const hero = ev.target.closest('.hero');
+        if (hero){
+          const hr = hero.getBoundingClientRect();
+          if (hr.width && hr.height){
+            hero.style.setProperty('--hx', (((ev.clientX - hr.left) / hr.width) * 100).toFixed(1) + '%');
+            hero.style.setProperty('--hy', (((ev.clientY - hr.top) / hr.height) * 100).toFixed(1) + '%');
+          }
+        }
+        const spot = ev.target.closest(SPOT_SEL);
+        if (!spot) return;
+        const r = spot.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        spot.style.setProperty('--px', (ev.clientX - r.left).toFixed(1) + 'px');
+        spot.style.setProperty('--py', (ev.clientY - r.top).toFixed(1) + 'px');
+      });
+    }, { passive:true });
 
     ['pointerup','pointercancel'].forEach(ev => document.addEventListener(ev, up, true));
     window.addEventListener('scroll', () => { if (cur) up(); }, true);
@@ -5149,23 +5989,28 @@ if (typeof document !== 'undefined'){
 // Xuất móc kiểm thử cho selftest.js (chỉ dùng khi kiểm thử)
 if (typeof globalThis !== 'undefined'){
   globalThis.__SOCHUNG_V4__ = {
-    APP_VERSION, MAX_AMOUNT, MIN_PW_LEN, CATEGORIES, ROLES,
+    APP_VERSION, MAX_AMOUNT, MIN_PW_LEN, CATEGORIES, CAT_IC, ROLES,
     V, Norm, Pair, Store, Data, Idx, ACTIONS, A,
-    vnd, shortVnd, localISODate, localMonthKey, monthKeyOf, initial, esc,
+    vnd, fmtInputNum, shortVnd, localISODate, relativeISODate, localMonthKey, monthKeyOf, initial, esc, csvCell,
     split, owedOf, remainOf, statusOf, parseAmount,
-    computeGroupShares, assertShares, planSettle, netBalance, balanceText, myStats, netSeries,
+    computeGroupShares, assertShares, planSettle, netBalance, balanceText, myStats, netSeries, svgLine,
+    quickAmountSuggestions, evalPasswordStrength, guessCategoryFromTitle, renderCommandListHTML,
+    getFilteredMyTxns, resetTxnFilters,
     applyCollection, rebuildIdx, parseHash, once,
     setTestContext(ctx){
       if ('me' in ctx) me = ctx.me;
       if ('peer' in ctx) peer = ctx.peer;
       if ('route' in ctx) route = ctx.route;
+      if ('uiFilter' in ctx) Object.assign(uiFilter, ctx.uiFilter);
     },
-    getTestContext(){ return { me, peer, route }; },
+    getTestContext(){ return { me, peer, route, uiFilter }; },
     handlers: {
       payTxn, markPaid, confirmSettlement, rejectSettlement, submitTxn, doDelete,
       markGroupPaid, confirmGroupPaid, rejectGroupPaid, toggleGroupParticipant,
       respondFriend, sendFriendRequest, cancelFriendRequest, saveUserCred, changePw
     }
   };
+  globalThis.__SOCHUNG_V5__ = globalThis.__SOCHUNG_V4__;
+  globalThis.__SOCHUNG_V6__ = globalThis.__SOCHUNG_V4__;
 }
 /* ===== /V4 ===== */

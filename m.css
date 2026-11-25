@@ -753,3 +753,696 @@ body.modal-open{overflow:hidden}
   table.resp-tbl td.cell-main::before{display:none}
 }
 /* ===== /V4 ===== */
+
+
+/* =========================================================================
+   ===== V5 · TACTILE LUXE PRESS V2 & PRIVATE BANK REFINEMENTS =====
+   Chỉ mở rộng cộng thêm trên nền hệ thống biến và class sẵn có, giữ nguyên
+   100% bảng màu "Private Bank / graphite + brushed gold" và cấu trúc layout.
+   ========================================================================= */
+
+:root{
+  --spring-press:cubic-bezier(.2, .9, .3, 1);
+  --spring-release:cubic-bezier(.22, 1.38, .36, 1);
+  --elev-card:0 16px 42px -28px rgba(0,0,0,.82), 0 1px 0 rgba(230,203,146,.06) inset;
+  --elev-hover:0 20px 48px -24px rgba(0,0,0,.88), 0 0 0 1px rgba(201,161,95,.16);
+}
+
+/* ---------- 1. Thanh cuộn mảnh sang trọng chuẩn tông Graphite & Gold ---------- */
+.tbl-wrap,.chat-msgs,.chat-threads,.modal,.check-list,.side .nav{
+  scrollbar-width:thin;
+  scrollbar-color:rgba(201,161,95,.26) transparent;
+}
+.tbl-wrap::-webkit-scrollbar,.chat-msgs::-webkit-scrollbar,
+.chat-threads::-webkit-scrollbar,.modal::-webkit-scrollbar,.check-list::-webkit-scrollbar{
+  width:6px;height:6px;
+}
+.tbl-wrap::-webkit-scrollbar-track,.chat-msgs::-webkit-scrollbar-track,
+.chat-threads::-webkit-scrollbar-track,.modal::-webkit-scrollbar-track,.check-list::-webkit-scrollbar-track{
+  background:transparent;
+}
+.tbl-wrap::-webkit-scrollbar-thumb,.chat-msgs::-webkit-scrollbar-thumb,
+.chat-threads::-webkit-scrollbar-thumb,.modal::-webkit-scrollbar-thumb,.check-list::-webkit-scrollbar-thumb{
+  background:rgba(201,161,95,.24);border-radius:999px;
+}
+.tbl-wrap::-webkit-scrollbar-thumb:hover,.modal::-webkit-scrollbar-thumb:hover{
+  background:rgba(230,203,146,.45);
+}
+
+/* ---------- 2. Bề mặt kim loại mài xước, Sticky Header & Login Card ---------- */
+.login{
+  padding:28px 26px 24px;
+  border-radius:16px;
+  border:1px solid transparent;
+  background-image:
+    linear-gradient(rgba(19,21,25,.94), rgba(15,17,21,.97)),
+    linear-gradient(180deg, rgba(230,203,146,.38), rgba(201,161,95,.10) 38%, rgba(38,41,48,.5) 100%);
+  background-origin:border-box;
+  background-clip:padding-box, border-box;
+  box-shadow:0 32px 80px -36px rgba(0,0,0,.88), 0 1px 0 rgba(230,203,146,.08) inset;
+}
+.side .nav{overflow-y:auto;padding-right:2px}
+.panel,.person,.verdict{box-shadow:var(--elev-card)}
+.tbl-wrap thead th{
+  background:rgba(19,21,25,.95);
+  backdrop-filter:blur(10px);
+  box-shadow:0 1px 0 var(--line);
+}
+
+/* Nút icon phụ ở thanh bên */
+.icon-ghost{
+  background:transparent;border:1px solid transparent;color:var(--dim);
+  width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+  cursor:pointer;flex:none;-webkit-tap-highlight-color:transparent;
+  transition:color .18s,background .18s,border-color .18s,transform 220ms var(--spring-release);
+}
+.icon-ghost:hover{color:var(--gold-2);background:var(--panel-2);border-color:var(--line)}
+.icon-ghost.is-press,.icon-ghost:active{transform:scale(.9);transition-duration:90ms}
+
+/* ---------- 3. Hệ thống Hiệu ứng Bấm Đa Tầng — Tactile Luxe Press v2 ---------- */
+.btn,.chip,.chat-btn,.chat-fab,.quick-fab,.chat-thread,.nav a,.mobile-nav a,
+.mnav-btn,.more-item,.card-link,.pw-toggle,.amt-chip,.x,.chat-back,tr.row{
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+  user-select:none;
+}
+tr.row td{user-select:text}
+
+/* Đàn hồi lò xo khi nhả tay */
+.btn,.chip,.amt-chip,.chat-btn,.nav a,.mobile-nav a,.mnav-btn,.more-item,.card-link{
+  position:relative;
+  overflow:hidden;
+  will-change:transform;
+  transition:
+    background .2s ease,
+    border-color .2s ease,
+    color .2s ease,
+    box-shadow .22s ease,
+    transform 300ms var(--spring-release);
+}
+
+/* Quầng sáng điểm chạm theo toạ độ con trỏ (--px, --py) trên Desktop */
+@media (hover:hover) and (pointer:fine){
+  .btn:not(.primary):hover,.chip:hover,.more-item:hover,.card-link:hover,.stat:hover{
+    background-image:
+      radial-gradient(150px circle at var(--px, 50%) var(--py, 50%), rgba(230,203,146,.09), transparent 72%),
+      linear-gradient(rgba(25,28,33,.96), rgba(25,28,33,.96)),
+      linear-gradient(180deg, rgba(230,203,146,.32), rgba(201,161,95,.09) 38%, transparent 58%);
+    background-origin:border-box;
+    background-clip:padding-box, padding-box, border-box;
+  }
+  .btn.primary:hover{
+    box-shadow:0 10px 24px -10px rgba(201,161,95,.58), 0 1px 0 rgba(255,255,255,.35) inset;
+    transform:translateY(-1px);
+  }
+}
+
+/* Pha nhấn xuống: dứt khoát, nén bóng đổ như phím cơ kim loại */
+.btn.is-press,.btn:active{
+  transform:scale(.962) translateY(.5px);
+  transition:transform 85ms var(--spring-press), box-shadow 85ms ease;
+}
+.btn.wide.is-press,.btn.wide:active{
+  transform:scale(.982) translateY(.5px);
+}
+.btn.primary.is-press,.btn.primary:active{
+  box-shadow:0 2px 8px -3px rgba(201,161,95,.42), 0 1px 2px rgba(0,0,0,.25) inset;
+}
+.chip.is-press,.chip:active,.amt-chip.is-press,.amt-chip:active{
+  transform:scale(.945);
+  transition:transform 85ms var(--spring-press);
+}
+.nav a.is-press,.mobile-nav a.is-press,.mnav-btn.is-press,.chat-btn.is-press{
+  transform:scale(.965);
+  transition:transform 85ms var(--spring-press);
+}
+.more-item.is-press,.card-link.is-press{
+  transform:scale(.98);
+  transition:transform 95ms var(--spring-press);
+  border-color:rgba(201,161,95,.38);
+}
+.pw-toggle{transition:color .18s, background .18s, transform 240ms var(--spring-release)}
+.pw-toggle:hover{background:rgba(201,161,95,.08)}
+.pw-toggle.is-press,.pw-toggle:active{
+  transform:translateY(-50%) scale(.86);
+  transition:transform 80ms var(--spring-press);
+}
+.chat-fab,.quick-fab{
+  transition:transform 280ms var(--spring-release), box-shadow .2s ease, border-color .2s ease;
+}
+.chat-fab.is-press,.quick-fab.is-press{
+  transform:scale(.91);
+  transition:transform 85ms var(--spring-press);
+}
+
+/* Sóng ánh kim (Ripple Wave) lan nhẹ từ đúng toạ độ chạm */
+@keyframes luxe-ripple{
+  0%{transform:translate(-50%,-50%) scale(.15);opacity:.38}
+  65%{opacity:.16}
+  100%{transform:translate(-50%,-50%) scale(2.35);opacity:0}
+}
+.press-wave{
+  position:absolute;
+  left:var(--rx, 50%);
+  top:var(--ry, 50%);
+  width:var(--rw, 110px);
+  height:var(--rw, 110px);
+  border-radius:50%;
+  pointer-events:none;
+  background:radial-gradient(circle, rgba(230,203,146,.42) 0%, rgba(255,255,255,.14) 52%, transparent 72%);
+  transform:translate(-50%,-50%) scale(.15);
+  animation:luxe-ripple 520ms cubic-bezier(.16, 1, .3, 1) forwards;
+  z-index:1;
+}
+.btn.primary .press-wave{
+  background:radial-gradient(circle, rgba(255,255,255,.55) 0%, rgba(255,248,230,.24) 52%, transparent 74%);
+}
+.btn.danger .press-wave{
+  background:radial-gradient(circle, rgba(255,168,168,.38) 0%, rgba(212,102,95,.14) 55%, transparent 74%);
+}
+
+/* Trạng thái đang xử lý (aria-busy) trên nút có vòng xoay mảnh sang trọng */
+@keyframes spin-ring{to{transform:rotate(360deg)}}
+.btn[aria-busy="true"]{
+  padding-left:32px;
+  pointer-events:none;
+}
+.btn[aria-busy="true"]::after{
+  content:"";
+  position:absolute;
+  left:11px;top:50%;
+  width:13px;height:13px;
+  margin-top:-6.5px;
+  border-radius:50%;
+  border:2px solid currentColor;
+  border-right-color:transparent;
+  opacity:.85;
+  animation:spin-ring .65s linear infinite!important;
+}
+
+/* ---------- 4. Nhịp chuyển trang nối tiếp mượt 60fps (Staggered Choreography) ---------- */
+main.enter .page-head{animation:rise .28s var(--ease) both}
+main.enter .todo-strip{animation:rise .32s var(--ease) 25ms both}
+main.enter .hero{animation:rise .36s var(--ease) 40ms both}
+main.enter .hero .amount{animation:hero-resolve .48s var(--ease) 60ms both}
+main.enter .grid.cards{animation:rise .38s var(--ease) 65ms both}
+main.enter .section.panel,main.enter > .panel,main.enter > .split{animation:rise .4s var(--ease) 85ms both}
+
+/* ---------- 5. Chip Gợi ý mệnh giá nhanh (Quick Amount Chips) ---------- */
+.amt-chips{
+  display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;
+}
+.amt-chip{
+  border:1px solid var(--line);
+  background:rgba(25,28,33,.75);
+  color:var(--muted);
+  border-radius:7px;
+  padding:3px 9px;
+  font-size:11.5px;
+  font-family:var(--mono);
+  cursor:pointer;
+}
+.amt-chip:hover{
+  border-color:rgba(201,161,95,.5);
+  color:var(--gold-2);
+  background:rgba(201,161,95,.09);
+}
+
+/* ---------- 6. Thước đo độ mạnh mật khẩu trực quan ---------- */
+.pw-meter{margin-top:7px}
+.pw-meter-bars{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.pw-meter-seg{height:4px;border-radius:999px;background:var(--line-soft);transition:background .25s ease}
+.pw-meter[data-lv="1"] .pw-meter-seg:nth-child(-n+1){background:var(--danger)}
+.pw-meter[data-lv="2"] .pw-meter-seg:nth-child(-n+2){background:var(--debit)}
+.pw-meter[data-lv="3"] .pw-meter-seg:nth-child(-n+3){background:var(--gold)}
+.pw-meter[data-lv="4"] .pw-meter-seg{background:var(--credit)}
+.pw-meter-lbl{font-size:11.5px;font-family:var(--mono);color:var(--dim);margin-top:4px}
+
+/* ---------- 7. Dải tóm tắt bộ lọc & Bộ lọc mở rộng trang Giao dịch ---------- */
+.filter-summary{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:10px 14px;margin-bottom:12px;border-radius:10px;
+  background:rgba(19,21,25,.82);border:1px solid var(--line-soft);
+  font-size:13px;color:var(--muted);
+}
+.filter-summary b{color:var(--gold-2);font-family:var(--mono)}
+.filter-summary .fs-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+
+/* ---------- 8. Biểu đồ SVG tương tác (Tooltip chạm/di chuột & Thanh đối sánh) ---------- */
+.chart-wrap{position:relative}
+.chart-tip{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  min-height:34px;margin-top:8px;padding:6px 12px;border-radius:8px;
+  background:rgba(12,14,18,.78);border:1px solid var(--line-soft);
+  font-size:12.5px;color:var(--muted);transition:border-color .18s, color .18s;
+}
+.chart-tip.active{border-color:rgba(201,161,95,.42);color:var(--text)}
+.chart-tip b{font-family:var(--mono);color:var(--gold-2)}
+.chart .c-bar{transition:opacity .18s, filter .18s;cursor:pointer}
+.chart .c-bar:hover,.chart .c-bar.is-hot{opacity:1;filter:brightness(1.16)}
+.chart .c-slice{transition:stroke-width .18s ease, filter .18s ease;cursor:pointer}
+.chart .c-slice:hover,.chart .c-slice.is-hot{stroke-width:34;filter:brightness(1.12)}
+.chart .c-dot-hit{fill:transparent;cursor:pointer}
+.chart g.pt:hover .c-dot,.chart g.pt.is-hot .c-dot{r:5.5;stroke-width:2.5}
+
+/* Thanh đối sánh đóng góp 2 bên */
+.contrib-track{
+  display:flex;height:10px;border-radius:999px;overflow:hidden;
+  background:var(--line-soft);margin:10px 0 8px;gap:2px;
+}
+.contrib-seg-me{background:linear-gradient(90deg, var(--credit), #6FC9A0);transition:width .35s var(--ease)}
+.contrib-seg-peer{background:linear-gradient(90deg, var(--gold), var(--gold-2));transition:width .35s var(--ease)}
+.contrib-legend{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+
+/* ---------- 9. Nâng cấp Khung Chat, Toast trạng thái, FAB Ghi nhanh & Phím tắt ---------- */
+.bubble .b-foot{
+  display:flex;align-items:center;justify-content:flex-end;gap:6px;
+  margin-top:3px;font-size:10.5px;opacity:.68;font-family:var(--mono);
+}
+.bubble .b-time{display:inline;margin-top:0}
+.bubble .b-seen{font-weight:600}
+
+.toast{
+  display:inline-flex;align-items:center;gap:8px;
+  border-color:rgba(201,161,95,.34);
+  box-shadow:0 18px 40px -16px rgba(0,0,0,.88), 0 0 0 1px rgba(230,203,146,.06);
+}
+.toast-dot{width:7px;height:7px;border-radius:50%;background:var(--gold-2);flex:none}
+.toast.ok .toast-dot{background:var(--credit);box-shadow:0 0 8px rgba(63,175,125,.6)}
+.toast.err .toast-dot{background:var(--danger);box-shadow:0 0 8px rgba(212,102,95,.6)}
+
+/* Thẻ hồ sơ nhanh trong Menu mở rộng di động */
+.more-me-card{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:11px 13px;margin-bottom:12px;border-radius:11px;
+  background:rgba(12,14,18,.78);border:1px solid var(--line);
+}
+.more-peers{margin-bottom:12px}
+
+/* Bảng phím tắt bàn phím */
+.kbd-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kbd-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:8px 11px;border-radius:8px;background:var(--panel-2);border:1px solid var(--line-soft);
+  font-size:13px;color:var(--muted);
+}
+kbd.key{
+  display:inline-block;min-width:24px;padding:2px 7px;text-align:center;
+  border-radius:6px;border:1px solid var(--line-glow);background:var(--ink);
+  color:var(--gold-2);font-family:var(--mono);font-size:11.5px;font-weight:600;
+  box-shadow:0 2px 0 rgba(0,0,0,.45);
+}
+
+/* Nút FAB Ghi nhanh trên di động (nằm ngay phía trên nút Chat, gọn gàng không che bảng) */
+.quick-fab{
+  display:none;position:fixed;right:16px;z-index:45;
+  bottom:calc(130px + env(safe-area-inset-bottom));
+  width:46px;height:46px;border-radius:50%;align-items:center;justify-content:center;
+  background:rgba(25,28,33,.94);backdrop-filter:blur(10px);
+  border:1px solid rgba(201,161,95,.5);color:var(--gold-2);cursor:pointer;
+  box-shadow:0 12px 28px -12px rgba(0,0,0,.78), var(--glow-gold);
+}
+
+@media (max-width:900px){
+  .quick-fab.on{display:flex}
+  main{padding-bottom:calc(146px + env(safe-area-inset-bottom))}
+  .kbd-grid{grid-template-columns:1fr}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .press-wave{display:none!important}
+  .btn[aria-busy="true"]::after{animation:none!important}
+}
+/* ===== /V5 ===== */
+
+
+/* =========================================================================
+   ===== V6 · PRIVATE BANK MAX UI & TACTILE LUXE PRESS V3 =====
+   Nâng cấp tối đa tính thẩm mỹ, độ nổi khối cơ học của nút bấm, hệ thống nhận
+   diện danh mục trực quan, chế độ ẩn số dư riêng tư, hộp lệnh nhanh & mobile header.
+   Giữ nguyên 100% biến gốc và tương thích ngược toàn diện.
+   ========================================================================= */
+
+/* ---------- 1. Nút bấm Vật lý Cơ học MAX (Tactile Luxe Press v3) ---------- */
+.btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  vertical-align:middle;
+  line-height:1.35;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06), 0 2px 6px -1px rgba(0,0,0,.42);
+}
+.btn .ic{flex:none;opacity:.9}
+.btn:hover{
+  box-shadow:inset 0 1px 0 rgba(230,203,146,.16), 0 6px 16px -6px rgba(0,0,0,.6);
+}
+.btn.is-press,.btn:active{
+  transform:translateY(1.5px) scale(.966);
+  box-shadow:inset 0 2px 4px rgba(0,0,0,.45), 0 1px 2px rgba(0,0,0,.25);
+}
+
+/* Nút Vàng Kim Chủ Đạo (Gold Bullion Key + Shimmer Sweep) */
+.btn.primary{
+  background:linear-gradient(180deg, #F3DFB4 0%, var(--gold-2) 42%, var(--gold) 100%);
+  border-color:#D8B474;
+  color:#151008;
+  text-shadow:0 1px 0 rgba(255,255,255,.25);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.52),
+    inset 0 -1px 0 rgba(0,0,0,.18),
+    0 8px 22px -10px rgba(201,161,95,.55),
+    0 2px 5px rgba(0,0,0,.35);
+}
+@keyframes gold-sheen{
+  0%{transform:translateX(-140%) skewX(-20deg)}
+  100%{transform:translateX(340%) skewX(-20deg)}
+}
+.btn.primary::after{
+  content:"";
+  position:absolute;top:-20%;bottom:-20%;left:0;width:36%;
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,.38), transparent);
+  transform:translateX(-140%) skewX(-20deg);
+  pointer-events:none;
+}
+@media (hover:hover) and (pointer:fine){
+  .btn.primary:hover:not([aria-busy="true"])::after{
+    animation:gold-sheen 680ms cubic-bezier(.22, .8, .3, 1) 1;
+  }
+}
+.btn.primary.is-press,.btn.primary:active{
+  transform:translateY(1.5px) scale(.966);
+  background:linear-gradient(180deg, var(--gold-2) 0%, var(--gold) 100%);
+  box-shadow:
+    inset 0 2px 4px rgba(0,0,0,.28),
+    0 2px 8px -2px rgba(201,161,95,.42);
+}
+
+/* Nút Cảnh báo / Xóa (Ruby Obsidian Key) */
+.btn.danger{
+  box-shadow:inset 0 1px 0 rgba(255,168,168,.08), 0 2px 6px -1px rgba(0,0,0,.45);
+}
+.btn.danger:hover{
+  box-shadow:inset 0 1px 0 rgba(255,168,168,.16), 0 6px 16px -6px rgba(212,102,95,.28);
+}
+
+/* Chip & Capsule Controls */
+.chip{
+  display:inline-flex;align-items:center;gap:6px;
+  font-weight:500;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+}
+.chip.on{
+  background:linear-gradient(180deg, rgba(230,203,146,.16), rgba(201,161,95,.08));
+  border-color:rgba(230,203,146,.52);
+  color:var(--gold-2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12), 0 4px 14px -4px rgba(201,161,95,.32);
+}
+
+/* ---------- 2. Nút Tìm & Đi nhanh (Command Trigger) ở Sidebar ---------- */
+.cmd-trigger{
+  width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:7px 10px;margin-bottom:8px;border-radius:9px;
+  background:rgba(19,21,25,.85);border:1px solid var(--line);
+  color:var(--dim);font-size:13px;cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+  transition:border-color .18s, color .18s, background .18s, transform 240ms var(--spring-release);
+}
+.cmd-trigger:hover{
+  border-color:rgba(201,161,95,.42);color:var(--text);background:var(--panel-2);
+}
+.cmd-trigger.is-press,.cmd-trigger:active{
+  transform:scale(.972);transition-duration:85ms;
+}
+.cmd-trigger kbd.key{
+  font-size:10.5px;padding:1px 5px;min-width:0;opacity:.85;
+}
+
+/* ---------- 3. Thanh Đầu Trang Kính Mờ Trên Điện Thoại (.mobile-top) ---------- */
+@media (min-width:901px){
+  .cards{grid-template-columns:repeat(auto-fit, minmax(235px, 1fr))}
+}
+.mobile-top{display:none}
+@media (max-width:900px){
+  .app.on{
+    display:flex;
+    flex-direction:column;
+    min-height:100dvh;
+    width:100%;
+    max-width:100%;
+  }
+  main{
+    flex:1;
+    width:100%;
+    max-width:100%;
+  }
+  .mobile-top{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    position:sticky;top:0;z-index:38;
+    width:100%;max-width:100%;
+    padding:9px 14px;
+    background:rgba(12,14,18,.86);
+    backdrop-filter:blur(16px);
+    -webkit-backdrop-filter:blur(16px);
+    border-bottom:1px solid rgba(201,161,95,.16);
+  }
+  .mtop-left{display:flex;align-items:center;gap:9px;min-width:0}
+  .mtop-brand{
+    display:inline-flex;align-items:center;gap:8px;text-decoration:none;
+    font-weight:600;font-size:14.5px;letter-spacing:-.01em;white-space:nowrap;
+  }
+  .mtop-brand .mark{width:26px;height:26px;border-radius:7px}
+  .mtop-peer{
+    display:inline-flex;align-items:center;gap:6px;min-width:0;
+    padding:4px 10px 4px 5px;border-radius:999px;
+    background:var(--panel-2);border:1px solid var(--line);
+    color:var(--text);font-size:12.5px;font-weight:500;cursor:pointer;
+    max-width:165px;
+    transition:border-color .18s, transform 220ms var(--spring-release);
+  }
+  .mtop-peer:hover{border-color:var(--line-glow)}
+  .mtop-peer.is-press{transform:scale(.95);transition-duration:80ms}
+  .mtop-peer .mini-av{
+    width:20px;height:20px;border-radius:50%;display:grid;place-items:center;
+    background:rgba(201,161,95,.16);border:1px solid rgba(201,161,95,.4);
+    color:var(--gold-2);font-family:var(--mono);font-size:10.5px;font-weight:700;flex:none;
+  }
+  .mtop-peer span.p-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mtop-actions{display:flex;align-items:center;gap:4px;flex:none}
+}
+
+/* ---------- 4. Thẻ Số Dư Hero MAX (3D Glare + Vầng sáng trạng thái + Cầu nối Avatar) ---------- */
+.hero{
+  overflow:hidden;
+  transition:transform .28s var(--ease), box-shadow .28s ease;
+}
+.hero.tone-credit{
+  background:
+    radial-gradient(460px 240px at var(--hx, 85%) var(--hy, 0%), rgba(63,175,125,.13), transparent 70%),
+    linear-gradient(180deg, rgba(230,203,146,.045), transparent 40%),
+    var(--panel);
+}
+.hero.tone-debit{
+  background:
+    radial-gradient(460px 240px at var(--hx, 85%) var(--hy, 0%), rgba(201,111,75,.14), transparent 70%),
+    linear-gradient(180deg, rgba(230,203,146,.045), transparent 40%),
+    var(--panel);
+}
+.hero.tone-even{
+  background:
+    radial-gradient(460px 240px at var(--hx, 85%) var(--hy, 0%), rgba(230,203,146,.10), transparent 70%),
+    linear-gradient(180deg, rgba(230,203,146,.05), transparent 40%),
+    var(--panel);
+}
+.pair-bridge{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:4px 10px 4px 5px;margin-bottom:10px;border-radius:999px;
+  background:rgba(8,9,12,.55);border:1px solid var(--line);
+  font-size:12.5px;color:var(--muted);
+}
+.pair-bridge .pb-av{
+  width:22px;height:22px;border-radius:6px;display:grid;place-items:center;
+  background:var(--panel-2);border:1px solid var(--line-glow);
+  color:var(--gold-2);font-family:var(--mono);font-size:11px;font-weight:700;
+}
+.pair-bridge .pb-arrow{
+  font-family:var(--mono);font-size:12px;color:var(--gold-2);
+}
+
+/* ---------- 5. Thanh Đổi Sổ Bạn Bè Thân Thiện (.peer-pill) ---------- */
+.peer-pill{
+  display:inline-flex;align-items:center;gap:7px;
+  padding:5px 12px 5px 6px;border-radius:999px;
+  border:1px solid var(--line);background:rgba(19,21,25,.75);
+  color:var(--muted);font-size:13px;font-weight:500;cursor:pointer;
+  transition:border-color .18s, color .18s, background .18s, box-shadow .18s, transform 240ms var(--spring-release);
+}
+.peer-pill .pp-av{
+  width:21px;height:21px;border-radius:50%;display:grid;place-items:center;
+  background:var(--panel-2);border:1px solid var(--line);
+  font-family:var(--mono);font-size:10.5px;font-weight:700;color:var(--muted);
+}
+.peer-pill:hover{border-color:var(--line-glow);color:var(--text)}
+.peer-pill.on{
+  background:linear-gradient(180deg, rgba(230,203,146,.16), rgba(201,161,95,.07));
+  border-color:rgba(230,203,146,.52);color:var(--gold-2);
+  box-shadow:0 4px 14px -4px rgba(201,161,95,.32);
+}
+.peer-pill.on .pp-av{
+  background:rgba(201,161,95,.2);border-color:rgba(230,203,146,.55);color:var(--gold-2);
+}
+.peer-pill.is-press,.peer-pill:active{transform:scale(.95);transition-duration:85ms}
+
+/* ---------- 6. Hệ thống Biểu tượng Danh mục & Bộ chọn Danh mục 1 chạm ---------- */
+.cat-badge{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:2px 8px 2px 6px;border-radius:6px;
+  font-size:11.5px;font-family:var(--sans);font-weight:500;
+  background:var(--panel-2);border:1px solid var(--line);color:var(--muted);
+}
+.cat-badge .ic{opacity:.95}
+.cat-badge[data-cat="Food"] .ic{color:#E6B566}
+.cat-badge[data-cat="Drinks"] .ic{color:#58C496}
+.cat-badge[data-cat="Transport"] .ic{color:#7EB2DD}
+.cat-badge[data-cat="Entertainment"] .ic{color:#DF8E9B}
+.cat-badge[data-cat="Shopping"] .ic{color:#E6CB92}
+.cat-badge[data-cat="Bills"] .ic{color:#D6845E}
+.cat-badge[data-cat="Other"] .ic{color:#A9A59B}
+
+.cat-picker{
+  display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(104px, 1fr));
+  gap:6px;
+}
+.cat-opt{
+  display:flex;align-items:center;gap:7px;
+  padding:7px 9px;border-radius:9px;
+  background:rgba(19,21,25,.85);border:1px solid var(--line);
+  color:var(--muted);font-size:12.5px;font-weight:500;cursor:pointer;
+  text-align:left;position:relative;overflow:hidden;
+  transition:border-color .18s, color .18s, background .18s, box-shadow .18s, transform 240ms var(--spring-release);
+}
+.cat-opt:hover{border-color:var(--line-glow);color:var(--text);background:var(--panel-2)}
+.cat-opt.on{
+  background:linear-gradient(180deg, rgba(230,203,146,.15), rgba(201,161,95,.06));
+  border-color:rgba(230,203,146,.55);
+  color:var(--gold-2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.1), 0 4px 12px -4px rgba(201,161,95,.28);
+}
+.cat-opt.is-press,.cat-opt:active{transform:scale(.95);transition-duration:80ms}
+.cat-opt[data-cat="Food"] .ic{color:#E6B566}
+.cat-opt[data-cat="Drinks"] .ic{color:#58C496}
+.cat-opt[data-cat="Transport"] .ic{color:#7EB2DD}
+.cat-opt[data-cat="Entertainment"] .ic{color:#DF8E9B}
+.cat-opt[data-cat="Shopping"] .ic{color:#E6CB92}
+.cat-opt[data-cat="Bills"] .ic{color:#D6845E}
+.cat-opt[data-cat="Other"] .ic{color:#A9A59B}
+@keyframes auto-cat-pop{
+  0%{box-shadow:0 0 0 0 rgba(230,203,146,.55)}
+  100%{box-shadow:0 0 0 8px rgba(230,203,146,0)}
+}
+.cat-opt.auto-flash{animation:auto-cat-pop .55s ease-out 1}
+.auto-cat-tag{
+  display:inline-flex;align-items:center;gap:4px;
+  font-size:11px;color:var(--gold-2);font-family:var(--mono);margin-left:6px;
+}
+
+/* ---------- 7. Chip Chọn Ngày 1 Chạm & Ô Tìm kiếm có nút Xóa nhanh ---------- */
+.date-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.date-chip{
+  border:1px solid var(--line);background:rgba(25,28,33,.72);color:var(--muted);
+  border-radius:7px;padding:3px 9px;font-size:11.5px;font-family:var(--mono);cursor:pointer;
+  transition:border-color .18s, color .18s, background .18s, transform 220ms var(--spring-release);
+}
+.date-chip:hover{border-color:var(--line-glow);color:var(--text)}
+.date-chip.on{border-color:rgba(201,161,95,.52);color:var(--gold-2);background:rgba(201,161,95,.11)}
+.date-chip.is-press,.date-chip:active{transform:scale(.94);transition-duration:80ms}
+
+.search-wrap{
+  position:relative;display:flex;align-items:center;flex:1;min-width:min(220px, 100%);
+}
+.search-wrap .s-ic{
+  position:absolute;left:11px;color:var(--dim);pointer-events:none;
+}
+.search-wrap .input{
+  padding-left:34px;padding-right:32px;width:100%;
+}
+.search-clear{
+  position:absolute;right:6px;width:24px;height:24px;border-radius:6px;
+  border:none;background:transparent;color:var(--muted);cursor:pointer;
+  display:grid;place-items:center;font-size:13px;
+}
+.search-clear:hover{color:var(--gold-2);background:rgba(201,161,95,.1)}
+
+/* ---------- 8. Chế độ Ẩn số dư Riêng tư (Privacy Mode) ---------- */
+body.privacy-on .priv-num,
+body.privacy-on .hero .amount,
+body.privacy-on .stat .v.credit,
+body.privacy-on .stat .v.debit,
+body.privacy-on .verdict .a,
+body.privacy-on td.num:not(.meta){
+  filter:blur(7px);
+  opacity:.72;
+  transition:filter .22s ease, opacity .22s ease;
+}
+body.privacy-on .hero:hover .amount,
+body.privacy-on .stat:hover .v,
+body.privacy-on .verdict:hover .a,
+body.privacy-on tr:hover td.num:not(.meta){
+  filter:none;
+  opacity:1;
+}
+.icon-ghost.active-priv{
+  color:var(--gold-2);
+  background:rgba(201,161,95,.12);
+  border-color:rgba(201,161,95,.38);
+}
+
+/* ---------- 9. Hộp Lệnh Tìm & Đi Nhanh (Command Palette · Ctrl+K) ---------- */
+.cmd-search-box{
+  position:relative;display:flex;align-items:center;margin-bottom:10px;
+}
+.cmd-search-box .ic{
+  position:absolute;left:12px;color:var(--gold-2);pointer-events:none;
+}
+.cmd-search-box .input{
+  padding-left:38px;font-size:15px;border-color:rgba(201,161,95,.35);
+}
+.cmd-list{
+  display:flex;flex-direction:column;gap:4px;max-height:330px;overflow-y:auto;
+}
+.cmd-group-lbl{
+  font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--dim);font-family:var(--mono);padding:6px 8px 2px;
+}
+.cmd-item{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  width:100%;padding:9px 11px;border-radius:9px;
+  background:transparent;border:1px solid transparent;
+  color:var(--text);font-size:13.5px;text-align:left;cursor:pointer;text-decoration:none;
+  transition:background .15s, border-color .15s, transform 200ms var(--spring-release);
+}
+.cmd-item:hover,.cmd-item:focus-visible{
+  background:var(--panel-2);border-color:rgba(201,161,95,.32);outline:none;
+}
+.cmd-item.is-press{transform:scale(.985);transition-duration:75ms}
+.cmd-item .ci-left{display:flex;align-items:center;gap:9px;min-width:0}
+.cmd-item .ci-ic{
+  width:28px;height:28px;border-radius:7px;display:grid;place-items:center;
+  background:var(--panel-2);border:1px solid var(--line);color:var(--gold-2);flex:none;
+}
+.cmd-item .ci-sub{color:var(--dim);font-size:12px;font-family:var(--mono)}
+
+/* ---------- 10. Tinh chỉnh Thẻ Giao dịch trên Điện thoại (<= 640px) ---------- */
+@media (max-width:640px){
+  table.resp-tbl tr.row{
+    border-left:3px solid var(--line-glow);
+    box-shadow:0 10px 24px -18px rgba(0,0,0,.75);
+    padding:11px 13px;
+  }
+  table.resp-tbl tr.row[data-dir="credit"]{border-left-color:var(--credit)}
+  table.resp-tbl tr.row[data-dir="debit"]{border-left-color:var(--debit)}
+  table.resp-tbl tr.row[data-dir="done"]{border-left-color:rgba(201,161,95,.35)}
+  .cat-picker{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+}
+/* ===== /V6 ===== */

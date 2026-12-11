@@ -1,5 +1,4 @@
 {
-  "_comment": "Firebase Realtime Database Security Rules v12 (B1-B5 Hardened) — Multi-tenant query-scoped .read rules + .indexOn indexes, atomic Store.multi settlement support, aged activity log pruning (prune_after_ms <= now), and PBKDF2 auth_uids/$auid binding.",
   "rules": {
     ".read": false,
     ".write": false,

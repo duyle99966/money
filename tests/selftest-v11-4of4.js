@@ -516,7 +516,7 @@ function evalRtdbRule(rulesTree, dbState, auth, targetPath, op, incomingVal, que
 
   await test('V11-07', 'Firebase Auth integration & RTDB database.rules.json authorization/delete-guard simulator', () => {
     const fbInit = fs.readFileSync(path.join(ROOT, 'frontend', 'js', 'firebase-init.js'), 'utf8');
-    assert(fbInit.includes('firebase-auth.js') && fbInit.includes('authenticateOrProvision') && fbInit.includes('bindAuthUid') && fbInit.includes('rollbackProvisionedAuth'), 'firebase-init.js missing Auth methods');
+    assert(fbInit.includes('firebase-auth.js') && fbInit.includes('authenticateOrProvision') && fbInit.includes('ensureAuthUidBound') && fbInit.includes('bindAuthUid') && fbInit.includes('rollbackProvisionedAuth'), 'firebase-init.js missing Auth methods');
 
     const rulesTree = JSON.parse(fs.readFileSync(path.join(ROOT, 'backend', 'firebase', 'database.rules.json'), 'utf8'));
     const state = {
@@ -595,7 +595,7 @@ function evalRtdbRule(rulesTree, dbState, auth, targetPath, op, incomingVal, que
     const cryptoRs = fs.readFileSync(path.join(ROOT, 'backend', 'rust-core', 'src', 'crypto.rs'), 'utf8');
     assert(cryptoRs.includes('pub struct Sha256State') && cryptoRs.includes('core::hint::black_box'), 'crypto.rs uses streaming SHA-256 midstates & black_box ct_eq');
     const html = fs.readFileSync(path.join(ROOT, 'frontend', 'index.html'), 'utf8');
-    assert(html.includes('js/m.js?v=26') && html.includes('css/m.css?v=26') && html.includes('js/crypto-fallback.js?v=26'), 'index.html cache-busting bumped to ?v=26 with crypto-fallback.js');
+    assert(html.includes('js/m.js?v=27') && html.includes('css/m.css?v=27') && html.includes('js/crypto-fallback.js?v=27'), 'index.html cache-busting bumped to ?v=27 with crypto-fallback.js');
   });
 
   await test('V11-09', 'B1 Multi-tenant query-scoped RTDB privacy rules, .indexOn indexes & Store.watchQuery filtering', () => {

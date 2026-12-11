@@ -802,14 +802,7 @@ const Store = {
     if (this.db){
       return this.db.collection(col).onSnapshot(
         s => cb(s.docs.map(d => ({ id:d.id, ...(d.data && typeof d.data === 'object' ? d.data : { _primitive: d.data }) }))),
-        e => {
-          if (isPermissionDeniedError(e) && isMissingFirebaseAuthSession()){
-            promptFirebaseAuthResync();
-            return;
-          }
-          recordDiagError('watch:' + col, e);
-          toast('Lỗi tải dữ liệu: ' + (e.code || 'mạng'));
-        }
+        e => { handleStoreWatchError('watch', col, e); }
       );
     }
     cb(Object.entries(this.local[col] || {}).map(([id, v]) => ({ id, ...(v && typeof v === 'object' ? v : { _primitive: v }) })));
@@ -832,14 +825,7 @@ const Store = {
     if (this.db && typeof this.db.queryCollection === 'function'){
       return this.db.queryCollection(col, o).onSnapshot(
         s => cb(s.docs.map(d => ({ id:d.id, ...(d.data && typeof d.data === 'object' ? d.data : { _primitive: d.data }) }))),
-        e => {
-          if (isPermissionDeniedError(e) && isMissingFirebaseAuthSession()){
-            promptFirebaseAuthResync();
-            return;
-          }
-          recordDiagError('watchQuery:' + col, e);
-          toast('Lỗi tải dữ liệu: ' + (e.code || 'mạng'));
-        }
+        e => { handleStoreWatchError('watchQuery', col, e); }
       );
     }
     return this.watch(col, rows => {
@@ -2472,6 +2458,30 @@ function promptFirebaseAuthResync(prefillUser){
   if (errEl) errEl.innerHTML = '<div class="notice"><span>Bảo mật Firebase Auth vừa được bật — vui lòng nhập mật khẩu đăng nhập lại 1 lần để đồng bộ phiên.</span></div>';
   if (pIn && typeof pIn.focus === 'function') pIn.focus();
   toast('Vui lòng đăng nhập lại 1 lần để kích hoạt phiên bảo mật mới.');
+}
+let _essentialBindRetryAt = 0;
+function handleStoreWatchError(ctxLabel, col, e){
+  if (isPermissionDeniedError(e)){
+    if (isMissingFirebaseAuthSession()){
+      promptFirebaseAuthResync();
+      return;
+    }
+    if (ESSENTIAL_COLS.includes(col)){
+      if (me && Store.db && typeof Store.db.ensureAuthUidBound === 'function' && Date.now() - _essentialBindRetryAt > 10000){
+        _essentialBindRetryAt = Date.now();
+        const u = me.username;
+        Store.db.ensureAuthUidBound(u).then(res => {
+          if (res && res.ok && me && me.username === u) startApp(me).catch(() => {});
+          else promptFirebaseAuthResync(u);
+        }).catch(() => promptFirebaseAuthResync(u));
+        return;
+      }
+      promptFirebaseAuthResync(me && me.username);
+      return;
+    }
+  }
+  recordDiagError(ctxLabel + ':' + col, e);
+  toast('Lỗi tải dữ liệu: ' + ((e && e.code) || 'mạng'));
 }
 /* ===== /V4 ===== */
 /* ===== V4 · [K6, K9, U-01, U-07..U-16, U-22, U-24] Điều hướng, Bộ lập lịch Render & Thống kê ===== */
@@ -7489,19 +7499,55 @@ async function readConfigDoc(id){
 
 // [L-07, C-01] Migration pair_id: chỉ cập nhật đúng trường {pair_id:'duy_nguyen'}, chỉ chạy thủ công bởi ADMIN
 async function runPairIdBackfill(){
-  let n = 0;
   const map = {};
-  for (const t of Data.txns){
-    if (!t || !t.id || t.pair_id) continue;
-    map[`txns/${t.id}/pair_id`] = 'duy_nguyen';
-    n++;
+  let n = 0;
+  const collectRaw = (rawObj, col) => {
+    if (!rawObj || typeof rawObj !== 'object') return 0;
+    let count = 0;
+    for (const [id, row] of Object.entries(rawObj)){
+      if (!id || !row || typeof row !== 'object' || row.pair_id) continue;
+      map[`${col}/${id}/pair_id`] = 'duy_nguyen';
+      count++;
+    }
+    return count;
+  };
+  const [rawTxnsSnap, rawStlSnap] = await Promise.all([
+    Store.get('txns').catch(() => ({ exists: false, data: null })),
+    Store.get('settlements').catch(() => ({ exists: false, data: null }))
+  ]);
+  const hasRawT = !!(rawTxnsSnap && rawTxnsSnap.exists && rawTxnsSnap.data && typeof rawTxnsSnap.data === 'object');
+  const hasRawS = !!(rawStlSnap && rawStlSnap.exists && rawStlSnap.data && typeof rawStlSnap.data === 'object');
+  if (hasRawT || hasRawS){
+    if (hasRawT) n += collectRaw(rawTxnsSnap.data, 'txns');
+    if (hasRawS) n += collectRaw(rawStlSnap.data, 'settlements');
+  } else {
+    for (const t of Data.txns){
+      if (!t || !t.id || t.pair_id) continue;
+      map[`txns/${t.id}/pair_id`] = 'duy_nguyen';
+      n++;
+    }
+    for (const s of Data.settlements){
+      if (!s || !s.id || s.pair_id) continue;
+      map[`settlements/${s.id}/pair_id`] = 'duy_nguyen';
+      n++;
+    }
   }
-  for (const s of Data.settlements){
-    if (!s || !s.id || s.pair_id) continue;
-    map[`settlements/${s.id}/pair_id`] = 'duy_nguyen';
-    n++;
+  if (n > 0){
+    try {
+      await Store.multi(map);
+    } catch (_){
+      let okCount = 0;
+      for (const [path, val] of Object.entries(map)){
+        const slash = path.indexOf('/');
+        if (slash <= 0) continue;
+        try {
+          await Store.set(path.slice(0, slash), path.slice(slash + 1), val);
+          okCount++;
+        } catch (_2){}
+      }
+      return okCount;
+    }
   }
-  if (n > 0) await Store.multi(map);
   return n;
 }
 
@@ -8870,10 +8916,19 @@ function showBootErrorScreen(msg){
 }
 
 async function startApp(user){
+  const nextMe = Norm.user(user);
+  if (!nextMe || !nextMe.username) return;
+  if (Store.db && !_isTestEnv && typeof Store.db.ensureAuthUidBound === 'function'){
+    const bindRes = await Store.db.ensureAuthUidBound(nextMe.username);
+    if (!bindRes || !bindRes.ok){
+      promptFirebaseAuthResync(nextMe.username);
+      return;
+    }
+  }
   // Huỷ các listener cũ nếu có [R-08]
   _clearAllListeners();
 
-  me = Norm.user(user);
+  me = nextMe;
   mustChangePw = !!me.must_change_pw;
   Data.usersById[me.username] = me;
   Idx.usersById = Data.usersById;
@@ -9034,6 +9089,9 @@ async function startApp(user){
     if (Data.ready){
       reconcileHalfConfirmedSettlements().catch(() => {});
       pruneExcessActivity().catch(() => {});
+      if (isAdmin() && Store.db && !_isTestEnv && !(Data.config && Data.config.migration && Data.config.migration.pair_id_v1)){
+        runPairIdBackfill().then(n => Store.update('config/migration', { pair_id_v1:true, at:now(), by:me.username, patched:n })).catch(() => {});
+      }
     }
   }, 1500);
 
@@ -9113,6 +9171,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.
           promptFirebaseAuthResync(s.u);
           return;
         }
+        if (Store.db && typeof Store.db.ensureAuthUidBound === 'function'){
+          const bindRes = await Store.db.ensureAuthUidBound(s.u);
+          if (!bindRes || !bindRes.ok){
+            promptFirebaseAuthResync(s.u);
+            return;
+          }
+        }
         const sigOk = await verifySessionSignature(s);
         const user = sigOk ? await getUserDoc(s.u) : null;
         if (user && isSessionValidForUser(s, user)){
@@ -9121,7 +9186,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.
           localStorage.removeItem(SESS);
         }
       } catch (e){
-        if (isPermissionDeniedError(e) && isMissingFirebaseAuthSession()){
+        if (isPermissionDeniedError(e)){
           promptFirebaseAuthResync(s.u);
           return;
         }

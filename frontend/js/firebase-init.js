@@ -94,6 +94,7 @@ if (_isLocalSandbox) {
   let _offset = 0;
   let _connected = true;
   let _cachedAuthSalt = null;
+  let _verifiedBoundKey = '';
 
   async function fetchRtdbJson(path, timeoutMs = 2500) {
     if (typeof fetch !== 'function' || !firebaseConfig.databaseURL) return undefined;
@@ -163,7 +164,9 @@ if (_isLocalSandbox) {
 
   let _authSettled = false;
   const _authReadyPromise = new Promise((resolve) => {
-    const unsub = onAuthStateChanged(auth, () => {
+    let unsub = null;
+    unsub = onAuthStateChanged(auth, user => {
+      if (!user) _verifiedBoundKey = '';
       if (!_authSettled) {
         _authSettled = true;
         resolve(true);
@@ -317,18 +320,92 @@ if (_isLocalSandbox) {
         return { ok: false, fallback: false, code };
       }
     },
-    async bindAuthUid(username) {
+    async ensureAuthUidBound(username) {
       const u = auth.currentUser;
       const uname = String(username || '').trim().toLowerCase();
-      if (!u || !uname) return false;
+      if (!u || !uname) return { ok: false, code: 'auth/no-current-user' };
       const epoch = await getUserAuthEpoch(uname);
-      await set(ref(rtdb, `auth_uids/${u.uid}`), {
+      const expectedEmail = toInternalEmail(uname, epoch);
+      if (u.uid !== uname && u.email && u.email.toLowerCase() !== expectedEmail.toLowerCase()) {
+        return { ok: false, code: 'auth/email-epoch-mismatch' };
+      }
+      const cacheKey = `${u.uid}:${uname}:${epoch}`;
+      if (_verifiedBoundKey === cacheKey) return { ok: true, cached: true };
+
+      const payload = {
         username: uname,
-        email: u.email || toInternalEmail(uname, epoch),
+        email: u.email || expectedEmail,
         epoch,
         updated_at: new Date().toISOString()
-      });
-      return true;
+      };
+
+      let idToken = '';
+      if (typeof u.getIdToken === 'function') {
+        try { idToken = await u.getIdToken(); } catch (_) {}
+      }
+
+      if (typeof fetch === 'function' && firebaseConfig.databaseURL && idToken) {
+        const base = firebaseConfig.databaseURL.replace(/\/+$/, '');
+        const authUrl = `${base}/auth_uids/${encodeURIComponent(u.uid)}.json?auth=${encodeURIComponent(idToken)}`;
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : 0;
+        try {
+          const getRes = await fetch(authUrl, {
+            method: 'GET',
+            cache: 'no-store',
+            signal: ctrl ? ctrl.signal : undefined
+          });
+          if (getRes.ok) {
+            const cur = await getRes.json();
+            if (cur && cur.username === uname) {
+              _verifiedBoundKey = cacheKey;
+              return { ok: true, alreadyBound: true };
+            }
+          }
+          const putRes = await fetch(authUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: ctrl ? ctrl.signal : undefined
+          });
+          if (putRes.ok) {
+            _verifiedBoundKey = cacheKey;
+            return { ok: true, boundViaRest: true };
+          }
+          if (putRes.status === 401 || putRes.status === 403) {
+            return { ok: false, code: 'PERMISSION_DENIED' };
+          }
+        } catch (_) {
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+
+      try {
+        const snap = await Promise.race([
+          get(ref(rtdb, `auth_uids/${u.uid}`)),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3500))
+        ]);
+        if (snap && typeof snap.exists === 'function' && snap.exists()) {
+          const cur = snap.val();
+          if (cur && cur.username === uname) {
+            _verifiedBoundKey = cacheKey;
+            return { ok: true, alreadyBound: true };
+          }
+        }
+        await Promise.race([
+          set(ref(rtdb, `auth_uids/${u.uid}`), payload),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3500))
+        ]);
+        _verifiedBoundKey = cacheKey;
+        return { ok: true, boundViaSdk: true };
+      } catch (err) {
+        return { ok: false, code: String((err && (err.code || err.message)) || 'bind-failed') };
+      }
+    },
+    async bindAuthUid(username) {
+      const res = await this.ensureAuthUidBound(username);
+      return !!(res && res.ok);
     },
     async rollbackProvisionedAuth() {
       const u = auth.currentUser;
@@ -352,6 +429,7 @@ if (_isLocalSandbox) {
       }
     },
     async signOutAuth() {
+      _verifiedBoundKey = '';
       try { await signOut(auth); } catch (_) {}
     }
   };

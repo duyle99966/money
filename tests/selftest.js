@@ -41,7 +41,7 @@
     const fs = require('fs');
     const path = require('path');
     const vm = require('vm');
-    const code = fs.readFileSync(path.join(__dirname, 'm.js'), 'utf8');
+    const code = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'm.js'), 'utf8');
     vm.runInThisContext(code, { filename: 'm.js' });
   }
 
@@ -442,20 +442,35 @@
     mock.sync();
     T.setTestContext({ me: T.Data.usersById.duy, peer: 'nguyen' });
 
-    // Thử giảm amount xuống 80000 (nợ mới = 40000 < repaid 60000)
-    document.getElementById('f_title').value = 'Ăn tối sửa';
-    document.getElementById('f_amount').value = '80000';
-    document.getElementById('f_paid').value = 'duy';
-    document.getElementById('f_date').value = '2026-04-01';
-    document.getElementById('f_cat').value = 'Food';
-    await T.handlers.submitTxn('t1');
-    assert(T.Idx.txnById.t1.amount === 200000 && T.Idx.txnById.t1.repaid === 60000, 'Không được giảm amount xuống dưới repaid');
+    let tempBox = null;
+    if (typeof document.createElement === 'function' && !document.getElementById('f_title') && document.body){
+      tempBox = document.createElement('div');
+      tempBox.style.display = 'none';
+      for (const fid of ['f_title','f_amount','f_paid','f_date','f_cat']){
+        const inp = document.createElement('input');
+        inp.id = fid;
+        tempBox.appendChild(inp);
+      }
+      document.body.appendChild(tempBox);
+    }
+    try {
+      // Thử giảm amount xuống 80000 (nợ mới = 40000 < repaid 60000)
+      document.getElementById('f_title').value = 'Ăn tối sửa';
+      document.getElementById('f_amount').value = '80000';
+      document.getElementById('f_paid').value = 'duy';
+      document.getElementById('f_date').value = '2026-04-01';
+      document.getElementById('f_cat').value = 'Food';
+      await T.handlers.submitTxn('t1');
+      assert(T.Idx.txnById.t1.amount === 200000 && T.Idx.txnById.t1.repaid === 60000, 'Không được giảm amount xuống dưới repaid');
 
-    // Thử đổi paid_by sang nguyen
-    document.getElementById('f_amount').value = '200000';
-    document.getElementById('f_paid').value = 'nguyen';
-    await T.handlers.submitTxn('t1');
-    assert(T.Idx.txnById.t1.paid_by === 'duy', 'Không được đổi paid_by sau khi đã có repaid');
+      // Thử đổi paid_by sang nguyen
+      document.getElementById('f_amount').value = '200000';
+      document.getElementById('f_paid').value = 'nguyen';
+      await T.handlers.submitTxn('t1');
+      assert(T.Idx.txnById.t1.paid_by === 'duy', 'Không được đổi paid_by sau khi đã có repaid');
+    } finally {
+      if (tempBox && tempBox.parentNode) tempBox.parentNode.removeChild(tempBox);
+    }
   });
 
   await test('11.3-7', 'Xoá giao dịch: chặn khi có PENDING; chặn USER khi đã trả; xoá hợp lệ phải lưu vào trash', async () => {
@@ -534,8 +549,8 @@
      12.1. BỘ TEST NÂNG CẤP GIAO DIỆN & TIỆN ÍCH THÔNG MINH V5 (6 KỊCH BẢN)
      ======================================================================= */
 
-  await test('12.1-1', 'APP_VERSION = 13 & fmtInputNum định dạng chuẩn dấu chấm phân cách nghìn', () => {
-    assert(T.APP_VERSION === 13, `APP_VERSION phải là 13, nhận được ${T.APP_VERSION}`);
+  await test('12.1-1', 'APP_VERSION = 15 & fmtInputNum định dạng chuẩn dấu chấm phân cách nghìn', () => {
+    assert(T.APP_VERSION === 15, `APP_VERSION phải là 15, nhận được ${T.APP_VERSION}`);
     assert(T.fmtInputNum(0) === '', '0 -> rỗng');
     assert(T.fmtInputNum(-5000) === '', 'số âm -> rỗng');
     assert(T.fmtInputNum(50000) === '50.000', '50000 -> 50.000');
@@ -655,23 +670,245 @@
     }
   });
 
+  /* =======================================================================
+     14.1. BỘ TEST SAO KÊ NGÂN HÀNG CHUYÊN NGHIỆP V7 (8 KỊCH BẢN)
+     ======================================================================= */
+
+  await test('14.1-1', 'sha256Sync đạt chuẩn mật mã FIPS 180-4 NIST cho chuỗi rỗng, ASCII và tiếng Việt UTF-8', () => {
+    assert(T.sha256Sync('') === 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'SHA-256 chuỗi rỗng sai');
+    assert(T.sha256Sync('abc') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', 'SHA-256 "abc" sai');
+    assert(T.sha256Sync('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq') === '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1', 'SHA-256 đa khối 56-byte sai');
+    assert(/^[0-9a-f]{64}$/.test(T.sha256Sync('Sổ chung Duy & Nguyên — 275.000 ₫')), 'SHA-256 tiếng Việt phải trả 64 ký tự hex');
+  });
+
+  await test('14.1-2', 'docSoTienVND đọc chuẩn quy tắc tài chính - ngân hàng Việt Nam (lẻ, mốt, tư, lăm, không trăm)', () => {
+    assert(T.docSoTienVND(0) === 'Không đồng chẵn', 'Đọc 0 ₫ sai');
+    assert(T.docSoTienVND(5) === 'Năm đồng chẵn', 'Đọc 5 ₫ sai');
+    assert(T.docSoTienVND(15) === 'Mười lăm đồng chẵn', 'Đọc 15 ₫ sai');
+    assert(T.docSoTienVND(21) === 'Hai mươi mốt đồng chẵn', 'Đọc 21 ₫ sai');
+    assert(T.docSoTienVND(24) === 'Hai mươi tư đồng chẵn', 'Đọc 24 ₫ sai');
+    assert(T.docSoTienVND(105) === 'Một trăm lẻ năm đồng chẵn', 'Đọc 105 ₫ sai');
+    assert(T.docSoTienVND(1005) === 'Một nghìn không trăm lẻ năm đồng chẵn', 'Đọc 1.005 ₫ sai');
+    assert(T.docSoTienVND(275000) === 'Hai trăm bảy mươi lăm nghìn đồng chẵn', 'Đọc 275.000 ₫ sai');
+    assert(T.docSoTienVND(1000005) === 'Một triệu không trăm lẻ năm đồng chẵn', 'Đọc 1.000.005 ₫ sai');
+    assert(T.docSoTienVND(-65000) === 'Âm sáu mươi lăm nghìn đồng chẵn', 'Đọc số âm -65.000 ₫ sai');
+    assert(T.docSoTienVND(100000000000) === 'Một trăm tỷ đồng chẵn', 'Đọc 100 tỷ ₫ sai');
+  });
+
+  await test('14.1-3', 'Đẳng thức kế toán sổ cái: Đầu kỳ + Ghi Có − Ghi Nợ === Cuối kỳ === netBalance() (kể cả số lẻ)', () => {
+    const mock = createMockAdapter({
+      users: { duy:{username:'duy',name:'Duy',role:'ADMIN'}, nguyen:{username:'nguyen',name:'Nguyen',role:'USER'} },
+      friendships: { duy_nguyen:{user_a:'duy',user_b:'nguyen',status:'ACCEPTED'} },
+      txns: {
+        t1: { title:' Ăn tối lẩu bò ', category:'Food', amount:200001, paid_by:'duy', date:'2026-02-10', repaid:40000, created_at:'2026-02-10T12:00:00.000Z' },
+        t2: { title:'Grab sân bay', category:'Transport', amount:300000, paid_by:'nguyen', date:'2026-03-05', repaid:0, created_at:'2026-03-05T08:00:00.000Z' },
+        t3: { title:'Tiền điện T4', category:'Bills', amount:500000, paid_by:'duy', date:'2026-04-12', repaid:0, created_at:'2026-04-12T09:00:00.000Z' }
+      },
+      settlements: {
+        s1: { from_user:'nguyen', to_user:'duy', pair_id:'duy_nguyen', amount:40000, transaction_id:'t1', status:'CONFIRMED', created_at:'2026-02-15T10:00:00.000Z', confirmed_at:'2026-02-15T10:05:00.000Z' }
+      }
+    });
+    T.Store.db = mock;
+    mock.sync();
+    T.setTestContext({ me: T.Data.usersById.duy, peer: 'nguyen' });
+
+    const full = T.buildBankStatementData({ holder:'duy', peerUser:'nguyen' });
+    assert(full.openingBalance === 0, 'Toàn kỳ phải có số dư đầu kỳ = 0');
+    assert(full.openingBalance + full.totalCredit - full.totalDebit === full.closingBalance, 'Sai đẳng thức toàn kỳ');
+    assert(full.closingBalance === T.netBalance(), `Số dư cuối kỳ (${full.closingBalance}) phải khớp netBalance (${T.netBalance()})`);
+
+    const marchApr = T.buildBankStatementData({ holder:'duy', peerUser:'nguyen', fromDate:'2026-03-01', toDate:'2026-04-30' });
+    assert(marchApr.openingBalance === 60000, `Đầu kỳ T3 phải là +60.000 (100.000 - 40.000), nhận được ${marchApr.openingBalance}`);
+    assert(marchApr.openingBalance + marchApr.totalCredit - marchApr.totalDebit === marchApr.closingBalance, 'Sai đẳng thức kỳ cắt lát T3-T4');
+    assert(marchApr.closingBalance === T.netBalance(), 'Cuối kỳ T4 vẫn phải khớp netBalance hiện tại');
+  });
+
+  await test('14.1-4', 'Đối soát lịch sử cũ v1/v2 (repaid không có settlement rời) & tách riêng khoản PENDING/REJECTED', () => {
+    const mock = createMockAdapter({
+      users: { duy:{username:'duy',name:'Duy',role:'ADMIN'}, nguyen:{username:'nguyen',name:'Nguyen',role:'USER'} },
+      friendships: { duy_nguyen:{user_a:'duy',user_b:'nguyen',status:'ACCEPTED'} },
+      txns: {
+        legacy1: { title:'Khoản cũ v1 trả trực tiếp', category:'Other', amount:400000, paid_by:'duy', date:'2025-11-20', repaid:200000, updated_at:'2025-11-25T15:00:00.000Z' },
+        modern1: { title:'Khoản mới đang chờ duyệt', category:'Drinks', amount:120000, paid_by:'nguyen', date:'2026-04-01', repaid:0, pending_sid:'sp1' }
+      },
+      settlements: {
+        sp1: { from_user:'duy', to_user:'nguyen', pair_id:'duy_nguyen', amount:60000, transaction_id:'modern1', status:'PENDING', created_at:'2026-04-02T09:00:00.000Z' },
+        sr1: { from_user:'duy', to_user:'nguyen', pair_id:'duy_nguyen', amount:60000, transaction_id:'modern1', status:'REJECTED', created_at:'2026-04-01T19:00:00.000Z' }
+      }
+    });
+    T.Store.db = mock;
+    mock.sync();
+    T.setTestContext({ me: T.Data.usersById.duy, peer: 'nguyen' });
+
+    const stmt = T.buildBankStatementData({ holder:'duy', peerUser:'nguyen' });
+    assert(stmt.closingBalance === T.netBalance() && stmt.closingBalance === -60000, `Closing phải bằng -60000, nhận được ${stmt.closingBalance}`);
+    assert(stmt.rows.some(r => r.refCode.includes('LGC') && r.debit === 200000), 'Phải sinh bút toán đối soát lịch sử cũ 200.000 ₫');
+    assert(stmt.pendingHolds.length === 1 && stmt.pendingHolds[0].amount === 60000, 'Phải tách đúng 1 khoản PENDING vào phụ lục chờ xác nhận');
+  });
+
+  await test('14.1-5', 'Tính đối xứng gương song phương giữa 2 chủ sổ (Duy ↔ Nguyen)', () => {
+    const sDuy = T.buildBankStatementData({ holder:'duy', peerUser:'nguyen' });
+    const sNg  = T.buildBankStatementData({ holder:'nguyen', peerUser:'duy' });
+    assert(sDuy.openingBalance === -sNg.openingBalance, 'Đầu kỳ phải đối xứng dấu');
+    assert(sDuy.totalCredit === sNg.totalDebit, 'Ghi Có của Duy phải bằng Ghi Nợ của Nguyen');
+    assert(sDuy.totalDebit === sNg.totalCredit, 'Ghi Nợ của Duy phải bằng Ghi Có của Nguyen');
+    assert(sDuy.closingBalance === -sNg.closingBalance, 'Cuối kỳ phải đối xứng dấu');
+    assert(sDuy.holderShare + sNg.holderShare === sDuy.grossSpend, 'Tổng phần chia 2 người phải bằng đúng 100% tổng chi tiêu');
+  });
+
+  await test('14.1-6', 'csvNum giữ nguyên số âm thuần túy cho Excel, csvText chặn triệt để CSV Formula Injection', () => {
+    assert(T.csvNum(-65000) === '-65000', 'Số âm trong csvNum không được bọc dấu nháy đơn');
+    assert(T.csvNum(0) === '0' && T.csvNum(250000) === '250000', 'Số nguyên dương/0 chuẩn');
+    assert(T.csvNum('') === '' && T.csvNum(null) === '', 'Rỗng -> chuỗi rỗng');
+    assert(T.csvText('=CMD|\' /C calc\'!A0').startsWith('"\'='), 'Chặn công thức =CMD');
+    assert(T.csvText('  +SUM(A1:A9)').startsWith('"\''), 'Chặn công thức có khoảng trắng dẫn đầu');
+    assert(T.csvText('|powershell').startsWith('"\''), 'Chặn công thức bắt đầu bằng |');
+    assert(T.csvText('＝SUM(A1)').startsWith('"\''), 'Chặn công thức Unicode fullwidth ＝');
+    assert(T.csvText('－100+A1').startsWith('"\''), 'Chặn công thức Unicode fullwidth －');
+  });
+
+  await test('14.1-7', 'serializeBankStatementCSV xuất ma trận chữ nhật đồng nhất 13 cột trên cả 3 định dạng CSV', () => {
+    const stmt = T.buildBankStatementData({ holder:'duy', peerUser:'nguyen' });
+    for (const fmt of ['EXCEL_VN', 'STANDARD_CSV', 'SEMICOLON_CSV']){
+      const raw = T.serializeBankStatementCSV(stmt, { format: fmt });
+      assert(raw.charCodeAt(0) === 0xFEFF, `${fmt}: Phải có UTF-8 BOM ở đầu file`);
+      const body = raw.slice(1);
+      const lines = body.split('\r\n');
+      const startIdx = fmt === 'EXCEL_VN' ? 1 : 0;
+      if (fmt === 'EXCEL_VN') assert(lines[0] === 'sep=,', 'EXCEL_VN dòng đầu phải là sep=,');
+      const delim = fmt === 'SEMICOLON_CSV' ? ';' : ',';
+      assert(lines.length > 15, `${fmt}: Phải có đầy đủ các phần sao kê`);
+      for (let i = startIdx; i < lines.length; i++){
+        // Đếm dấu phân cách ngoài cặp ngoặc kép
+        let inQ = false, dCount = 0;
+        const ln = lines[i];
+        for (let c = 0; c < ln.length; c++){
+          const ch = ln[c];
+          if (ch === '"'){
+            if (inQ && ln[c + 1] === '"'){ c++; }
+            else inQ = !inQ;
+          } else if (!inQ && ch === delim){
+            dCount++;
+          }
+        }
+        assert(!inQ && dCount === 12, `${fmt} dòng ${i + 1}: Phải có đúng 13 cột (12 dấu '${delim}'), nhận được ${dCount + 1} cột`);
+      }
+    }
+  });
+
+  await test('14.1-8', 'Hộp thoại Trung tâm Sao kê đăng ký đủ ACTIONS và chống XSS tuyệt đối', () => {
+    const reqActs = ['openStatementModal','setStmtMode','setStmtPreset','copyStatementSummary','downloadBankStatementCSV'];
+    for (const k of reqActs){
+      assert(typeof T.ACTIONS[k] === 'function', `Thiếu đăng ký action V7: ${k}`);
+    }
+    const mock = createMockAdapter({
+      users: { duy:{username:'duy',name:'Duy',role:'ADMIN'}, nguyen:{username:'nguyen',name:'Nguyen <svg onload=alert(1)>',role:'USER'} },
+      friendships: { duy_nguyen:{user_a:'duy',user_b:'nguyen',status:'ACCEPTED'} },
+      txns: {
+        xss1: { title:'Ăn sáng <script>alert(9)</script>', category:'Food', amount:80000, paid_by:'duy', date:'2026-04-10', repaid:0 }
+      },
+      settlements: {}
+    });
+    T.Store.db = mock;
+    mock.sync();
+    T.setTestContext({ me: T.Data.usersById.duy, peer: 'nguyen' });
+    const html = T.renderStatementModalBodyHTML();
+    assert(!html.includes('<script>') && !html.includes('<svg onload='), 'HTML xem trước sao kê phải escape triệt để mã độc XSS');
+  });
+
+  /* =======================================================================
+     15.1. BỘ TEST HỆ THỐNG TÙY CHỈNH GIAO DIỆN MÀU SẮC V8 (6 KỊCH BẢN)
+     ======================================================================= */
+
+  await test('15.1-1', 'Bộ sưu tập THEMES đủ 6 phong cách chuẩn (1 gốc + 4 sáng/pastel + 1 tối đại dương)', () => {
+    const ids = T.THEMES.map(t => t.id);
+    assert(JSON.stringify(ids) === JSON.stringify(['obsidian','ivory','nordic','matcha','sakura','ocean']), 'Danh sách mã chủ đề không khớp');
+    for (const th of T.THEMES){
+      assert(th.scheme === 'dark' || th.scheme === 'light', `Scheme không hợp lệ cho ${th.id}`);
+      assert(/^#[0-9A-Fa-f]{6}$/.test(th.themeColor), `themeColor không hợp lệ cho ${th.id}`);
+    }
+  });
+
+  await test('15.1-2', 'Bảo toàn 100% giao diện gốc: chủ đề obsidian gỡ sạch thuộc tính ghi đè trên <html>', () => {
+    const attrs = {};
+    const origDocEl = globalThis.document ? globalThis.document.documentElement : null;
+    const prevPref = T.getSavedThemePref();
+    const isMockEnv = !origDocEl || typeof origDocEl.tagName !== 'string';
+    if (globalThis.document && isMockEnv){
+      globalThis.document.documentElement = {
+        setAttribute(k, v){ attrs[k] = String(v); },
+        removeAttribute(k){ delete attrs[k]; },
+        getAttribute(k){ return attrs[k] || null; }
+      };
+    }
+    try {
+      const r1 = T.applyTheme('ivory', { persist:false, silent:true });
+      assert(r1.effective === 'ivory', 'Phải kích hoạt ivory');
+      if (globalThis.document && globalThis.document.documentElement){
+        const el = globalThis.document.documentElement;
+        assert(el.getAttribute('data-theme') === 'ivory' && el.getAttribute('data-scheme') === 'light', 'Phải gắn data-theme="ivory" và data-scheme="light"');
+      }
+      const r0 = T.applyTheme('obsidian', { persist:false, silent:true });
+      assert(r0.effective === 'obsidian', 'Phải quay về obsidian');
+      if (globalThis.document && globalThis.document.documentElement){
+        const el = globalThis.document.documentElement;
+        assert(!el.getAttribute('data-theme') && !el.getAttribute('data-scheme'), 'Chủ đề gốc obsidian tuyệt đối không được để lại data-theme trên <html>');
+      }
+    } finally {
+      if (globalThis.document && isMockEnv && origDocEl) globalThis.document.documentElement = origDocEl;
+      T.applyTheme(prevPref, { persist:false, silent:true });
+    }
+  });
+
+  await test('15.1-3', 'Lưu trữ độc lập chủ đề màu theo từng tài khoản người dùng (Duy vs Nguyen)', () => {
+    T.setTestContext({ me: { username:'duy', name:'Duy', role:'ADMIN' } });
+    T.applyTheme('obsidian', { silent:true });
+    T.setTestContext({ me: { username:'nguyen', name:'Nguyen', role:'USER' } });
+    T.applyTheme('sakura', { silent:true });
+
+    assert(T.getSavedThemePref('duy') === 'obsidian', 'Tài khoản duy phải giữ nguyên obsidian');
+    assert(T.getSavedThemePref('nguyen') === 'sakura', 'Tài khoản nguyen phải giữ sakura');
+    // Khôi phục lại mặc định sau test
+    T.setTestContext({ me: { username:'duy', name:'Duy', role:'ADMIN' } });
+    T.applyTheme('obsidian', { silent:true });
+  });
+
+  await test('15.1-4', 'Chế độ tự động (auto) và dữ liệu lạ đều xử lý an toàn về chủ đề hợp lệ', () => {
+    const effAuto = T.resolveEffectiveTheme('auto');
+    assert(effAuto === 'ivory' || effAuto === 'obsidian', 'auto phải phân giải về ivory hoặc obsidian');
+    assert(T.resolveEffectiveTheme('khong_ton_tai') === 'obsidian', 'Giá trị lạ phải fallback an toàn về mặc định gốc obsidian');
+    assert(T.resolveEffectiveTheme('') === 'obsidian', 'Chuỗi rỗng phải fallback về obsidian');
+  });
+
+  await test('15.1-5', 'renderThemeCardsHTML đánh dấu đúng aria-checked cho bảng màu đang chọn', () => {
+    const htmlSakura = T.renderThemeCardsHTML('sakura');
+    assert(htmlSakura.includes('Hồng Phấn Rose-Gold') && htmlSakura.includes('aria-checked="true"'), 'Phải đánh dấu thẻ đang chọn');
+    assert(!/\bon\w+\s*=/i.test(htmlSakura), 'Không được chứa inline event handler');
+  });
+
+  await test('15.1-6', 'Toàn bộ hành động chọn màu V8 đã đăng ký đầy đủ trong bảng uỷ quyền ACTIONS', () => {
+    for (const k of ['openThemeModal','selectTheme','openThemeFromSheet']){
+      assert(typeof T.ACTIONS[k] === 'function', `Thiếu đăng ký action V8: ${k}`);
+    }
+  });
+
   // Khôi phục Store.db gốc nếu đang chạy trên trình duyệt
   T.Store.db = origDb;
 
   const passed = results.filter(r => r.status === 'PASS').length;
   const failed = results.filter(r => r.status === 'FAIL').length;
   console.log(`\n========================================`);
-  console.log(`KẾT QUẢ SELFTEST v6: ${passed}/${results.length} PASS, ${failed} FAIL`);
+  console.log(`KẾT QUẢ SELFTEST v8: ${passed}/${results.length} PASS, ${failed} FAIL`);
   console.log(`========================================`);
 
   if (typeof document !== 'undefined' && document.getElementById('modalRoot') && typeof window !== 'undefined' && !window.__SOCHUNG_NO_AUTOBOOT__){
     const rowsHtml = results.map(r => `<tr>
       <td><span class="tag">${T.esc(r.id)}</span></td>
       <td>${T.esc(r.name)}</td>
-      <td><b style="color:var(--${r.status === 'PASS' ? 'credit' : 'danger'})">${r.status}</b>${r.detail ? `<div class="meta">${T.esc(r.detail)}</div>` : ''}</td>
+      <td><b class="u-c-${r.status === 'PASS' ? 'credit' : 'danger'}">${r.status}</b>${r.detail ? `<div class="meta">${T.esc(r.detail)}</div>` : ''}</td>
     </tr>`).join('');
-    document.getElementById('modalRoot').innerHTML = `<div class="scrim"><div class="modal" style="max-width:680px">
-      <header><h3>Kết quả Self-Test v6 (${passed}/${results.length} PASS)</h3><button class="x" data-act="closeModal" data-args="[]">✕</button></header>
+    document.getElementById('modalRoot').innerHTML = `<div class="scrim"><div class="modal u-maxw-680">
+      <header><h3>Kết quả Self-Test v8 (${passed}/${results.length} PASS)</h3><button class="x" data-act="closeModal" data-args="[]">✕</button></header>
       <div class="body"><div class="tbl-wrap"><table><thead><tr><th>Mã</th><th>Kịch bản</th><th>Kết quả</th></tr></thead><tbody>${rowsHtml}</tbody></table></div></div>
     </div></div>`;
   }

@@ -27,7 +27,7 @@
           return;
         }
         var s = document.createElement('script');
-        s.src = '__selftest__/selftest.js?v=25&selftest=1';
+        s.src = '__selftest__/selftest.js?v=26&selftest=1';
         document.body.appendChild(s);
       });
   });

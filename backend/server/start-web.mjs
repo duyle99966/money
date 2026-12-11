@@ -37,7 +37,7 @@ const MIME = {
 
 const CSP_HEADER = [
   "default-src 'self'",
-  "script-src 'self' https://www.gstatic.com https://apis.google.com 'wasm-unsafe-eval'",
+  "script-src 'self' https://www.gstatic.com https://apis.google.com https://*.firebaseio.com https://*.firebasedatabase.app 'wasm-unsafe-eval'",
   "style-src 'self' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com",

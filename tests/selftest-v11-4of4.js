@@ -595,7 +595,7 @@ function evalRtdbRule(rulesTree, dbState, auth, targetPath, op, incomingVal, que
     const cryptoRs = fs.readFileSync(path.join(ROOT, 'backend', 'rust-core', 'src', 'crypto.rs'), 'utf8');
     assert(cryptoRs.includes('pub struct Sha256State') && cryptoRs.includes('core::hint::black_box'), 'crypto.rs uses streaming SHA-256 midstates & black_box ct_eq');
     const html = fs.readFileSync(path.join(ROOT, 'frontend', 'index.html'), 'utf8');
-    assert(html.includes('js/m.js?v=25') && html.includes('css/m.css?v=25') && html.includes('js/crypto-fallback.js?v=25'), 'index.html cache-busting bumped to ?v=25 with crypto-fallback.js');
+    assert(html.includes('js/m.js?v=26') && html.includes('css/m.css?v=26') && html.includes('js/crypto-fallback.js?v=26'), 'index.html cache-busting bumped to ?v=26 with crypto-fallback.js');
   });
 
   await test('V11-09', 'B1 Multi-tenant query-scoped RTDB privacy rules, .indexOn indexes & Store.watchQuery filtering', () => {
@@ -761,6 +761,7 @@ function evalRtdbRule(rulesTree, dbState, auth, targetPath, op, incomingVal, que
     assert(!/style="/.test(mJs), 'frontend/js/m.js must contain 0 inline style="" attributes');
     assert(!/style="/.test(stJs), 'tests/selftest.js must contain 0 inline style="" attributes');
     assert(!html.includes("'unsafe-inline'"), 'index.html CSP must remove style-src unsafe-inline');
+    assert(html.includes('https://*.firebaseio.com') && html.includes('https://*.firebasedatabase.app'), 'index.html CSP must allow Firebase RTDB script-src/connect-src hosts');
 
     const headersFile = fs.readFileSync(path.join(ROOT, 'frontend', '_headers'), 'utf8');
     assert(headersFile.includes("frame-ancestors 'none'") && !headersFile.includes("'unsafe-inline'"), 'frontend/_headers enforces strict static CSP');

@@ -531,6 +531,10 @@ async function once(key, fn, btn){
   try {
     return await fn();
   } catch (e){
+    if (isPermissionDeniedError(e) && isMissingFirebaseAuthSession()){
+      promptFirebaseAuthResync();
+      return;
+    }
     console.error('[once]', key, e);
     recordDiagError(key, e);
     toast(friendlyError(e));
@@ -798,7 +802,14 @@ const Store = {
     if (this.db){
       return this.db.collection(col).onSnapshot(
         s => cb(s.docs.map(d => ({ id:d.id, ...(d.data && typeof d.data === 'object' ? d.data : { _primitive: d.data }) }))),
-        e => { recordDiagError('watch:' + col, e); toast('Lỗi tải dữ liệu: ' + (e.code || 'mạng')); }
+        e => {
+          if (isPermissionDeniedError(e) && isMissingFirebaseAuthSession()){
+            promptFirebaseAuthResync();
+            return;
+          }
+          recordDiagError('watch:' + col, e);
+          toast('Lỗi tải dữ liệu: ' + (e.code || 'mạng'));
+        }
       );
     }
     cb(Object.entries(this.local[col] || {}).map(([id, v]) => ({ id, ...(v && typeof v === 'object' ? v : { _primitive: v }) })));
@@ -821,7 +832,14 @@ const Store = {
     if (this.db && typeof this.db.queryCollection === 'function'){
       return this.db.queryCollection(col, o).onSnapshot(
         s => cb(s.docs.map(d => ({ id:d.id, ...(d.data && typeof d.data === 'object' ? d.data : { _primitive: d.data }) }))),
-        e => { recordDiagError('watchQuery:' + col, e); toast('Lỗi tải dữ liệu: ' + (e.code || 'mạng')); }
+        e => {
+          if (isPermissionDeniedError(e) && isMissingFirebaseAuthSession()){
+            promptFirebaseAuthResync();
+            return;
+          }
+          recordDiagError('watchQuery:' + col, e);
+          toast('Lỗi tải dữ liệu: ' + (e.code || 'mạng'));
+        }
       );
     }
     return this.watch(col, rows => {
@@ -2434,6 +2452,26 @@ function logout(){
   if (uIn) uIn.value = '';
   if (pIn) { pIn.value = ''; pIn.type = 'password'; }
   if (errEl) errEl.innerHTML = '';
+}
+let _lastResyncPromptAt = 0;
+function isPermissionDeniedError(err){
+  const code = String((err && (err.code || err.message)) || '').toLowerCase();
+  return code.includes('permission') || code.includes('denied');
+}
+function isMissingFirebaseAuthSession(){
+  return !!(Store.db && typeof Store.db.authCurrentUser === 'function' && !Store.db.authCurrentUser());
+}
+function promptFirebaseAuthResync(prefillUser){
+  const ts = Date.now();
+  if (ts - _lastResyncPromptAt < 1500) return;
+  _lastResyncPromptAt = ts;
+  const fallbackUser = prefillUser || (me && me.username) || (readSession() && readSession().u) || '';
+  logout();
+  const uIn = el('u'), pIn = el('p'), errEl = el('loginErr');
+  if (uIn && fallbackUser) uIn.value = String(fallbackUser);
+  if (errEl) errEl.innerHTML = '<div class="notice"><span>Bảo mật Firebase Auth vừa được bật — vui lòng nhập mật khẩu đăng nhập lại 1 lần để đồng bộ phiên.</span></div>';
+  if (pIn && typeof pIn.focus === 'function') pIn.focus();
+  toast('Vui lòng đăng nhập lại 1 lần để kích hoạt phiên bảo mật mới.');
 }
 /* ===== /V4 ===== */
 /* ===== V4 · [K6, K9, U-01, U-07..U-16, U-22, U-24] Điều hướng, Bộ lập lịch Render & Thống kê ===== */
@@ -9060,9 +9098,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.
       return;
     }
     if (!Store.db) Data.reload();
+    if (Store.db && typeof Store.db.waitAuthReady === 'function'){
+      try {
+        await Promise.race([
+          Store.db.waitAuthReady(),
+          new Promise(r => setTimeout(r, 3000))
+        ]);
+      } catch (_){}
+    }
     const s = readSession();
     if (s){
       try {
+        if (isMissingFirebaseAuthSession()){
+          promptFirebaseAuthResync(s.u);
+          return;
+        }
         const sigOk = await verifySessionSignature(s);
         const user = sigOk ? await getUserDoc(s.u) : null;
         if (user && isSessionValidForUser(s, user)){
@@ -9071,6 +9121,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.
           localStorage.removeItem(SESS);
         }
       } catch (e){
+        if (isPermissionDeniedError(e) && isMissingFirebaseAuthSession()){
+          promptFirebaseAuthResync(s.u);
+          return;
+        }
         recordDiagError('bootSession', e);
       }
     }

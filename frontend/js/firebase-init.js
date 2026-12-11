@@ -95,8 +95,35 @@ if (_isLocalSandbox) {
   let _connected = true;
   let _cachedAuthSalt = null;
 
+  async function fetchRtdbJson(path, timeoutMs = 2500) {
+    if (typeof fetch !== 'function' || !firebaseConfig.databaseURL) return undefined;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : 0;
+    try {
+      const base = firebaseConfig.databaseURL.replace(/\/+$/, '');
+      const rel = String(path || '').replace(/^\/+/, '');
+      const res = await fetch(`${base}/${rel}.json`, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      if (!res.ok) return undefined;
+      return await res.json();
+    } catch (_) {
+      return undefined;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   async function getProjectAuthSalt() {
     if (typeof _cachedAuthSalt === 'string') return _cachedAuthSalt;
+    const restVal = await fetchRtdbJson('config/client/auth_salt');
+    if (restVal !== undefined) {
+      const val = restVal === null ? '' : String(restVal || '');
+      if (val) _cachedAuthSalt = val;
+      return val;
+    }
     try {
       const snap = await Promise.race([
         get(ref(rtdb, 'config/client/auth_salt')),
@@ -111,6 +138,14 @@ if (_isLocalSandbox) {
   }
 
   async function getUserAuthEpoch(uname) {
+    const cleanU = String(uname || '').trim().toLowerCase();
+    if (cleanU) {
+      const restVal = await fetchRtdbJson('config/auth_epochs/' + encodeURIComponent(cleanU));
+      if (restVal !== undefined) {
+        const v = Math.trunc(Number(restVal) || 0);
+        return v > 0 ? v : 0;
+      }
+    }
     try {
       const snap = await Promise.race([
         get(ref(rtdb, 'config/auth_epochs/' + uname)),

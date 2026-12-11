@@ -80,11 +80,15 @@
         const p = pending.get(id);
         if (!p) return;
         pending.delete(id);
+        if (p.timer) clearTimeout(p.timer);
         if (ok) p.resolve(result);
         else p.reject(new Error(error || 'Worker error'));
       };
       worker.onerror = () => {
-        for (const p of pending.values()) p.reject(new Error('Worker crashed'));
+        for (const p of pending.values()) {
+          if (p.timer) clearTimeout(p.timer);
+          p.reject(new Error('Worker crashed'));
+        }
         pending.clear();
         worker = null;
       };
@@ -99,7 +103,12 @@
     if (!w) return null;
     return new Promise((resolve, reject) => {
       const id = ++workerSeq;
-      pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (!pending.has(id)) return;
+        pending.delete(id);
+        reject(new Error('Worker timeout'));
+      }, 4000);
+      pending.set(id, { resolve, reject, timer });
       w.postMessage({ id, op, payload });
     });
   }

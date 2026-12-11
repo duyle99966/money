@@ -6,6 +6,10 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js";
 import {
   getAuth,
+  initializeAuth,
+  browserLocalPersistence,
+  indexedDBLocalPersistence,
+  inMemoryPersistence,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updatePassword,
@@ -27,8 +31,9 @@ const firebaseConfig = {
 
 const AUTH_DOMAIN_SUFFIX = '@sochung.money-3273d.internal';
 const AUTH_KDF_V2_ITER = 60000;
+const cleanUsername = (username) => String(username || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim().toLowerCase();
 const toInternalEmail = (username, epoch = 0) => {
-  const u = String(username || '').trim().toLowerCase();
+  const u = cleanUsername(username);
   const ep = Math.trunc(Number(epoch) || 0);
   return ep > 0 ? `${u}.r${ep}${AUTH_DOMAIN_SUFFIX}` : `${u}${AUTH_DOMAIN_SUFFIX}`;
 };
@@ -43,7 +48,7 @@ function b64ToHex(b64) {
 }
 
 async function deriveAuthSecretV1(username, password) {
-  const uname = String(username || '').trim().toLowerCase();
+  const uname = cleanUsername(username);
   const keyStr = 'sochung-fb-auth-v1|' + uname;
   const msgStr = String(password ?? '');
   if (typeof globalThis !== 'undefined' && globalThis.MONEY_RUST && typeof globalThis.MONEY_RUST.hmacSha256HexSync === 'function') {
@@ -57,7 +62,7 @@ async function deriveAuthSecretV1(username, password) {
 }
 
 async function deriveAuthSecretV2(username, password, authSalt) {
-  const uname = String(username || '').trim().toLowerCase();
+  const uname = cleanUsername(username);
   const pwStr = String(password ?? '');
   const enc = new TextEncoder();
   const saltBytes = enc.encode(`sochung-fb-auth-v2|money-3273d|${authSalt || 'bootstrap'}|${uname}`);
@@ -90,7 +95,20 @@ if (_isLocalSandbox) {
 } else try {
   const app = initializeApp(firebaseConfig);
   const rtdb = getDatabase(app);
-  const auth = getAuth(app);
+  const isStandaloneOrIOS = typeof window !== 'undefined' && (
+    (typeof navigator !== 'undefined' && (navigator.standalone === true || /iPhone|iPad|iPod/i.test(navigator.userAgent || '')))
+    || (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches)
+  );
+  let auth;
+  try {
+    auth = initializeAuth(app, {
+      persistence: isStandaloneOrIOS
+        ? [browserLocalPersistence, inMemoryPersistence]
+        : [browserLocalPersistence, indexedDBLocalPersistence, inMemoryPersistence]
+    });
+  } catch (_) {
+    auth = getAuth(app);
+  }
   let _offset = 0;
   let _connected = true;
   let _cachedAuthSalt = null;
@@ -273,7 +291,7 @@ if (_isLocalSandbox) {
       return auth.currentUser || null;
     },
     async authenticateOrProvision(username, password) {
-      const uname = String(username || '').trim().toLowerCase();
+      const uname = cleanUsername(username);
       if (!uname) return { ok: false, fallback: false, code: 'auth/invalid-username' };
       const [authSalt, epoch] = await Promise.all([getProjectAuthSalt(), getUserAuthEpoch(uname)]);
       const email = toInternalEmail(uname, epoch);
@@ -292,6 +310,17 @@ if (_isLocalSandbox) {
           return { ok: false, fallback: true, code };
         }
         if (isRetryCode(code)) {
+          if (authSalt) {
+            // Tài khoản được khởi tạo trước khi ADMIN ghi config/client/auth_salt (dùng muối 'bootstrap')
+            const bootV2Secret = await deriveAuthSecretV2(uname, password, '');
+            if (bootV2Secret !== v2Secret) {
+              try {
+                const credBoot = await signInWithEmailAndPassword(auth, email, bootV2Secret);
+                updatePassword(credBoot.user, v2Secret).catch(() => {});
+                return { ok: true, uid: credBoot.user.uid, email, provisioned: false, epoch, kdf: 'v2-bootstrap-upgraded' };
+              } catch (_) {}
+            }
+          }
           if (epoch === 0) {
             // Thử tương thích ngược với tài khoản v1 trước đó rồi nâng cấp âm thầm lên PBKDF2 v2
             const v1Secret = await deriveAuthSecretV1(uname, password);
@@ -322,7 +351,7 @@ if (_isLocalSandbox) {
     },
     async ensureAuthUidBound(username) {
       const u = auth.currentUser;
-      const uname = String(username || '').trim().toLowerCase();
+      const uname = cleanUsername(username);
       if (!u || !uname) return { ok: false, code: 'auth/no-current-user' };
       const epoch = await getUserAuthEpoch(uname);
       const expectedEmail = toInternalEmail(uname, epoch);
@@ -416,17 +445,27 @@ if (_isLocalSandbox) {
         try { await signOut(auth); } catch (_) {}
       }
     },
-    async syncAuthPassword(username, newPassword) {
-      const u = auth.currentUser;
-      if (!u) return false;
+    async syncAuthPassword(username, newPassword, currentPassword) {
+      const uname = cleanUsername(username);
       const authSalt = await getProjectAuthSalt();
-      const nextSecret = await deriveAuthSecretV2(username, newPassword, authSalt);
-      try {
-        await updatePassword(u, nextSecret);
-        return true;
-      } catch (_) {
-        return false;
+      const nextSecret = await deriveAuthSecretV2(uname, newPassword, authSalt);
+      const u = auth.currentUser;
+      if (u) {
+        try {
+          await updatePassword(u, nextSecret);
+          return true;
+        } catch (_) {}
       }
+      if (uname && currentPassword !== undefined && currentPassword !== null) {
+        try {
+          const re = await this.authenticateOrProvision(uname, currentPassword);
+          if (re && re.ok && auth.currentUser) {
+            await updatePassword(auth.currentUser, nextSecret);
+            return true;
+          }
+        } catch (_) {}
+      }
+      return false;
     },
     async signOutAuth() {
       _verifiedBoundKey = '';

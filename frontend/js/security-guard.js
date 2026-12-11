@@ -82,15 +82,28 @@
   function openKeyDb() {
     return new Promise((resolve, reject) => {
       if (typeof indexedDB === 'undefined') return reject(new Error('NO_IDB'));
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME);
-        }
+      let settled = false;
+      const done = (fn, arg) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        fn(arg);
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('IDB_ERR'));
+      const timer = setTimeout(() => done(reject, new Error('IDB_TIMEOUT')), 1200);
+      try {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME);
+          }
+        };
+        req.onblocked = () => done(reject, new Error('IDB_BLOCKED'));
+        req.onsuccess = () => done(resolve, req.result);
+        req.onerror = () => done(reject, req.error || new Error('IDB_ERR'));
+      } catch (err) {
+        done(reject, err || new Error('IDB_OPEN_ERR'));
+      }
     });
   }
 

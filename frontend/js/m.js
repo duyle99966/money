@@ -1836,7 +1836,7 @@ function generateTempPassword(len = 10){
 }
 
 async function getUserDoc(username){
-  const u = (username || '').trim().toLowerCase();
+  const u = String(username || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim().toLowerCase();
   if (!u || RESERVED_USERNAMES.has(u)) return null;
   const d = await Store.get('users/' + u);
   return d.exists && d.data ? Norm.user({ id:u, ...d.data }) : null;
@@ -2210,7 +2210,7 @@ async function saveCreds(obj){
 
 // [S-04 + Firebase Auth] Kiểm tra đăng nhập an toàn (chống squatter + backward compatible)
 async function checkLogin(username, password){
-  const u = (username || '').trim().toLowerCase();
+  const u = String(username || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim().toLowerCase();
   if (!u || RESERVED_USERNAMES.has(u)) return null;
 
   let fbAuthRes = null;
@@ -2245,6 +2245,29 @@ async function checkLogin(username, password){
   if (!user || !storedHash){
     if (fbAuthRes && fbAuthRes.provisioned && Store.db && typeof Store.db.rollbackProvisionedAuth === 'function'){
       await Store.db.rollbackProvisionedAuth().catch(() => {});
+    }
+    if (fbAuthRes && !fbAuthRes.ok){
+      const authCode = String(fbAuthRes.code || '');
+      if (authCode === 'auth/too-many-requests'){
+        throw Object.assign(new Error(authCode), {
+          userMsg: 'Tài khoản tạm thời bị giới hạn đăng nhập trên Firebase do thử nhiều lần. Vui lòng đợi vài phút rồi thử lại.'
+        });
+      }
+      if (authCode === 'auth/network-request-failed'){
+        throw Object.assign(new Error(authCode), {
+          userMsg: 'Không kết nối được máy chủ xác thực Firebase. Vui lòng kiểm tra mạng và bấm tải lại.'
+        });
+      }
+      if (authCode === 'auth/unauthorized-domain'){
+        throw Object.assign(new Error(authCode), {
+          userMsg: 'Tên miền hiện tại chưa được cấp quyền xác thực trên Firebase.'
+        });
+      }
+      if (fbAuthRes.fallback || authCode === 'auth/internal-error' || authCode === 'auth/operation-not-allowed' || authCode === 'auth/configuration-not-found'){
+        throw Object.assign(new Error(authCode || 'AUTH_INIT_ERR'), {
+          userMsg: 'Lỗi bộ nhớ xác thực trên ứng dụng màn hình chính (' + (authCode || 'auth') + '). Vui lòng bấm nút Tải lại ở góc trên rồi đăng nhập lại.'
+        });
+      }
     }
     if (!user) return null;
     throw Object.assign(new Error('NO_PASSWORD_HASH'), {
@@ -6399,7 +6422,7 @@ async function changePw(_arg, _ctx){
       await saveUserCred(uname, newHash);
       await Store.update('users/' + uname, { must_change_pw: false, pw_changed_at: ts });
       if (Store.db && typeof Store.db.syncAuthPassword === 'function'){
-        await Store.db.syncAuthPassword(uname, next).catch(() => {});
+        await Store.db.syncAuthPassword(uname, next, cur).catch(() => {});
       }
       await saveSession(uname);
     } finally {
@@ -8558,7 +8581,14 @@ function runCmdItem(kind, arg){
   else if (kind === 'cmdTxn') go('transactions/' + arg);
 }
 function reloadPage(){
-  if (typeof location !== 'undefined') location.reload();
+  if (typeof location === 'undefined') return;
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set('_r', String(Date.now()));
+    location.replace(u.toString());
+    return;
+  } catch (_){}
+  location.reload();
 }
 
 /* ---- Đăng ký toàn bộ hàm vào bảng uỷ quyền sự kiện ACTIONS [K5] ---- */

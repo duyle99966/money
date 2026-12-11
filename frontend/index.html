@@ -12,11 +12,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/m.css?v=28" />
+<link rel="stylesheet" href="css/m.css?v=29" />
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js" integrity="sha384-RJIsoe0CFvPanuqLw3NPVreeQfBNBS6DotHoCTfrxasRhbZXK3oIK/kWJLO/hCaU" crossorigin="anonymous" />
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js" integrity="sha384-35iDGIZOr0cYhiPK1qFT/m2v7RKuqWHT/9GeUEBsbkIl1rA/ms7k3uYCGymJRiug" crossorigin="anonymous" />
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js" integrity="sha384-AgtBGZZ/u/7uqnj2oxrSf5J+QuQXF4sEG1w/6PUzbyR3RIG7mkXR2z8Tpdeqay0t" crossorigin="anonymous" />
-<script src="js/theme-boot.js?v=28"></script>
+<script src="js/theme-boot.js?v=29"></script>
 </head>
 <body>
 
@@ -140,7 +140,10 @@
     <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
   </symbol>
   <symbol id="ic-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M20 11a8 8 0 1 0 2 5.3M20 4v7h-7"/>
+    <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
+    <path d="M21 3v5h-5"/>
+    <path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
+    <path d="M3 21v-5h5"/>
   </symbol>
 </svg>
 <!-- ===== /V4 ===== -->
@@ -148,15 +151,18 @@
 <!-- ============ LOGIN ============ -->
 <div class="login-wrap" id="loginView">
   <form class="login" id="loginForm" autocomplete="on">
-    <div class="brand">
+    <div class="brand login-brand">
       <div class="mark"><span></span></div>
-      <h1 class="u-flex-1">Sổ chung<small id="loginBrandSub">Chia tiêu &amp; cân nợ minh bạch</small></h1>
-      <button class="icon-ghost" id="loginReloadBtn" type="button" data-act="reloadPage" data-args="[]" title="Tải lại phiên bản mới nhất" aria-label="Tải lại phiên bản mới nhất">
-        <svg class="ic" width="17" height="17"><use href="#ic-refresh"/></svg>
-      </button>
-      <button class="icon-ghost" id="loginThemeBtn" type="button" data-act="openThemeModal" data-args="[]" title="Đổi giao diện màu sắc" aria-label="Đổi giao diện màu sắc">
-        <svg class="ic" width="17" height="17"><use href="#ic-palette"/></svg>
-      </button>
+      <h1 class="u-flex-1-min0">Sổ chung<small id="loginBrandSub">Chia tiêu &amp; cân nợ minh bạch</small></h1>
+      <div class="login-tools" role="group" aria-label="Tiện ích giao diện">
+        <button class="icon-ghost login-tool-btn" id="loginReloadBtn" type="button" data-act="reloadPage" data-args="[]" title="Tải lại phiên bản mới nhất" aria-label="Tải lại phiên bản mới nhất">
+          <svg class="ic" width="15" height="15"><use href="#ic-refresh"/></svg>
+        </button>
+        <span class="login-tools-sep" aria-hidden="true"></span>
+        <button class="icon-ghost login-tool-btn" id="loginThemeBtn" type="button" data-act="openThemeModal" data-args="[]" title="Đổi giao diện màu sắc" aria-label="Đổi giao diện màu sắc">
+          <svg class="ic" width="15" height="15"><use href="#ic-palette"/></svg>
+        </button>
+      </div>
     </div>
     <div id="loginErr" role="alert" aria-live="polite"></div>
     <div class="field">
@@ -231,12 +237,12 @@
 <div id="pinLockRoot" aria-live="assertive"></div>
 <div id="toastRoot" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/firebase-init.js?v=28"></script>
-<script src="js/security-guard.js?v=28" defer></script>
-<script src="js/crypto-fallback.js?v=28" defer></script>
-<script src="js/rust-bridge.js?v=28" defer></script>
-<script src="js/m.js?v=28" defer></script>
-<script src="js/selftest-boot.js?v=28" defer></script>
+<script type="module" src="js/firebase-init.js?v=29"></script>
+<script src="js/security-guard.js?v=29" defer></script>
+<script src="js/crypto-fallback.js?v=29" defer></script>
+<script src="js/rust-bridge.js?v=29" defer></script>
+<script src="js/m.js?v=29" defer></script>
+<script src="js/selftest-boot.js?v=29" defer></script>
 
 </body>
 </html>

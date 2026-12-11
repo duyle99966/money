@@ -11,7 +11,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 if (typeof self !== 'undefined' && !self.MONEY_CRYPTO_FALLBACK && typeof importScripts === 'function') {
-  importScripts('crypto-fallback.js?v=28');
+  importScripts('crypto-fallback.js?v=29');
 }
 const {
   bytesToB64,

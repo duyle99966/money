@@ -3178,3 +3178,45 @@ body.privacy-on .b-txn-ref:hover b.num{
 .chart-details table{min-width:0}
 .chart-details th,.chart-details td{padding:7px 10px;font-size:12.5px}
 /* ===== /V13 ===== */
+
+/* ===== V14 · Login Header & Quiet-Luxury Tools Capsule ===== */
+.login-wrap .login{max-width:min(376px,100%)}
+.login-brand{gap:10px;align-items:center}
+.login-brand .mark{flex:none;width:34px;height:34px;border-radius:9px}
+.login-brand h1{line-height:1.22}
+.login-brand small{font-size:11.5px;letter-spacing:-.015em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:359px){.login-brand small{font-size:10.75px}}
+.login-tools{
+  display:inline-flex;align-items:center;gap:2px;padding:2px;
+  border-radius:10px;border:1px solid var(--line);
+  background:rgba(255,255,255,.024);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.035);
+  flex:none;
+}
+html[data-scheme="light"] .login-tools{
+  background:var(--surf-subtle);
+  border-color:var(--line);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.75);
+}
+.login-tools-sep{
+  width:1px;height:14px;background:var(--line);opacity:.85;flex:none;
+}
+.icon-ghost.login-tool-btn{
+  width:28px;height:28px;border-radius:7px;border-color:transparent;color:var(--muted);
+}
+.icon-ghost.login-tool-btn:hover{
+  color:var(--gold-2);background:rgba(201,161,95,.10);border-color:transparent;
+}
+html[data-theme] .icon-ghost.login-tool-btn:hover{
+  color:var(--gold);background:rgba(var(--accent-rgb), .10);
+}
+#loginReloadBtn svg.ic{
+  transition:transform .38s var(--ease);
+}
+#loginReloadBtn:hover svg.ic{
+  transform:rotate(45deg);
+}
+#loginReloadBtn:active svg.ic,#loginReloadBtn.is-spinning svg.ic{
+  transform:rotate(225deg);
+}
+/* ===== /V14 ===== */

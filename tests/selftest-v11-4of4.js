@@ -595,7 +595,7 @@ function evalRtdbRule(rulesTree, dbState, auth, targetPath, op, incomingVal, que
     const cryptoRs = fs.readFileSync(path.join(ROOT, 'backend', 'rust-core', 'src', 'crypto.rs'), 'utf8');
     assert(cryptoRs.includes('pub struct Sha256State') && cryptoRs.includes('core::hint::black_box'), 'crypto.rs uses streaming SHA-256 midstates & black_box ct_eq');
     const html = fs.readFileSync(path.join(ROOT, 'frontend', 'index.html'), 'utf8');
-    assert(html.includes('js/m.js?v=28') && html.includes('css/m.css?v=28') && html.includes('js/crypto-fallback.js?v=28'), 'index.html cache-busting bumped to ?v=28 with crypto-fallback.js');
+    assert(html.includes('js/m.js?v=29') && html.includes('css/m.css?v=29') && html.includes('js/crypto-fallback.js?v=29'), 'index.html cache-busting bumped to ?v=29 with crypto-fallback.js');
   });
 
   await test('V11-09', 'B1 Multi-tenant query-scoped RTDB privacy rules, .indexOn indexes & Store.watchQuery filtering', () => {

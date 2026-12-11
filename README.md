@@ -11,7 +11,7 @@ Money-Rust/
 ├── MO_WEB.bat                              # Khởi chạy 1 chạm trên Windows
 ├── README.md                               # Tài liệu kiến trúc & hướng dẫn
 ├── frontend/                               # Toàn bộ giao diện tĩnh (deploy lên hosting/Pages)
-│   ├── index.html                          # Trang vào chính (Strict CSP zero 'unsafe-inline' + Firebase SRI + Auth, ?v=28)
+│   ├── index.html                          # Trang vào chính (Strict CSP zero 'unsafe-inline' + Firebase SRI + Auth, ?v=29)
 │   ├── _headers                            # HTTP security headers cho hosting tĩnh (CSP, frame-ancestors 'none', COOP, nosniff)
 │   ├── CNAME                               # Tên miền tĩnh
 │   ├── css/

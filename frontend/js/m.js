@@ -8582,13 +8582,22 @@ function runCmdItem(kind, arg){
 }
 function reloadPage(){
   if (typeof location === 'undefined') return;
-  try {
-    const u = new URL(location.href);
-    u.searchParams.set('_r', String(Date.now()));
-    location.replace(u.toString());
+  const btn = el('loginReloadBtn');
+  if (btn && btn.classList) btn.classList.add('is-spinning');
+  const goReload = () => {
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set('_r', String(Date.now()));
+      location.replace(u.toString());
+      return;
+    } catch (_){}
+    location.reload();
+  };
+  if (btn && typeof setTimeout === 'function'){
+    setTimeout(goReload, 140);
     return;
-  } catch (_){}
-  location.reload();
+  }
+  goReload();
 }
 
 /* ---- Đăng ký toàn bộ hàm vào bảng uỷ quyền sự kiện ACTIONS [K5] ---- */

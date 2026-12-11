@@ -3,21 +3,27 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com 'wasm-unsafe-eval'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseio.com https://*.firebasedatabase.app https://*.firebaseapp.com; img-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';" />
+<meta name="referrer" content="no-referrer" />
 <meta name="theme-color" content="#0C0E12" />
 <meta name="color-scheme" content="dark" />
-<title>Sổ chung — Duy &amp; Nguyen</title>
+<title>Sổ chung — Quản lý chi tiêu &amp; cân nợ</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='30' height='30' x='1' y='1' rx='8' fill='%23131519' stroke='%23C9A15F' stroke-opacity='.45'/%3E%3Crect x='9' y='12' width='14' height='2.5' rx='1.25' fill='%233FAF7D'/%3E%3Crect x='9' y='17.5' width='14' height='2.5' rx='1.25' fill='%23C96F4B'/%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="m.css?v=13" />
+<link rel="stylesheet" href="css/m.css?v=25" />
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js" integrity="sha384-RJIsoe0CFvPanuqLw3NPVreeQfBNBS6DotHoCTfrxasRhbZXK3oIK/kWJLO/hCaU" crossorigin="anonymous" />
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js" integrity="sha384-35iDGIZOr0cYhiPK1qFT/m2v7RKuqWHT/9GeUEBsbkIl1rA/ms7k3uYCGymJRiug" crossorigin="anonymous" />
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js" integrity="sha384-AgtBGZZ/u/7uqnj2oxrSf5J+QuQXF4sEG1w/6PUzbyR3RIG7mkXR2z8Tpdeqay0t" crossorigin="anonymous" />
+<script src="js/theme-boot.js?v=25"></script>
 </head>
 <body>
 
 <a class="skip-link" href="#main">Bỏ qua tới nội dung</a>
 
 <!-- ===== V4 · [U-08] Bộ biểu tượng SVG đơn nét nhúng sẵn ===== -->
-<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+<svg xmlns="http://www.w3.org/2000/svg" class="u-hide" aria-hidden="true">
   <symbol id="ic-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1v-9.5z"/>
   </symbol>
@@ -123,6 +129,16 @@
   <symbol id="ic-cat-other" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M12 3.5l8 4.5v8l-8 4.5-8-4.5V8l8-4.5z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/>
   </symbol>
+  <symbol id="ic-file-sheet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8L14 3z"/><path d="M14 3v5h5"/><path d="M8.5 12h7M8.5 15.5h7M8.5 8.5h2.5"/>
+  </symbol>
+  <symbol id="ic-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3a9 9 0 0 0 0 18h1.3a2.2 2.2 0 0 0 2.2-2.2c0-.6-.2-1.1-.6-1.5-.4-.4-.6-.9-.6-1.5a2.2 2.2 0 0 1 2.2-2.2H18a3 3 0 0 0 3-3c0-4.2-4-7.6-9-7.6z"/>
+    <circle cx="7.5" cy="10.5" r="1" fill="currentColor"/><circle cx="10.5" cy="7.5" r="1" fill="currentColor"/><circle cx="14.5" cy="7.5" r="1" fill="currentColor"/><circle cx="7.5" cy="14.5" r="1" fill="currentColor"/>
+  </symbol>
+  <symbol id="ic-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+  </symbol>
 </svg>
 <!-- ===== /V4 ===== -->
 
@@ -131,7 +147,10 @@
   <form class="login" id="loginForm" autocomplete="on">
     <div class="brand">
       <div class="mark"><span></span></div>
-      <h1>Sổ chung<small>Duy &amp; Nguyen</small></h1>
+      <h1 class="u-flex-1">Sổ chung<small id="loginBrandSub">Chia tiêu &amp; cân nợ minh bạch</small></h1>
+      <button class="icon-ghost" id="loginThemeBtn" type="button" data-act="openThemeModal" data-args="[]" title="Đổi giao diện màu sắc" aria-label="Đổi giao diện màu sắc">
+        <svg class="ic" width="17" height="17"><use href="#ic-palette"/></svg>
+      </button>
     </div>
     <div id="loginErr" role="alert" aria-live="polite"></div>
     <div class="field">
@@ -146,7 +165,7 @@
           <svg class="ic" width="18" height="18"><use href="#ic-eye"/></svg>
         </button>
       </div>
-      <div class="caps-warn" id="capsWarn" style="display:none">Đang bật phím Caps Lock</div>
+      <div class="caps-warn u-hide" id="capsWarn">Đang bật phím Caps Lock</div>
     </div>
     <button class="btn primary wide" id="loginBtn" type="submit">Đăng nhập</button>
     <p class="hint">Chỉ tài khoản do quản trị viên cấp mới đăng nhập được. Không có đăng ký.</p>
@@ -156,141 +175,62 @@
 <!-- ============ APP ============ -->
 <div class="app" id="appView">
   <aside class="side">
-    <div class="brand" style="margin-bottom:10px">
+    <div class="brand u-mb-10">
       <div class="mark"><span></span></div>
-      <h1 style="flex:1;min-width:0">Sổ chung<small><span class="conn-dot on" id="connDot" title="Đã kết nối"></span><span class="priv-num" id="sideBal">—</span></small></h1>
+      <h1 class="u-flex-1-min0">Sổ chung<small><span class="conn-dot on" id="connDot" title="Đã kết nối"></span><span class="priv-num" id="sideBal">—</span></small></h1>
+      <button class="icon-ghost" id="themeBtn" type="button" data-act="openThemeModal" data-args="[]" title="Đổi giao diện màu (Phím T)" aria-label="Đổi giao diện màu sắc">
+        <svg class="ic" width="16" height="16"><use href="#ic-palette"/></svg>
+      </button>
       <button class="icon-ghost" id="privBtn" type="button" data-act="togglePrivacyMode" data-args="[]" title="Ẩn / Hiện số tiền" aria-label="Ẩn hoặc hiện số tiền">
         <svg class="ic" width="16" height="16"><use href="#ic-eye"/></svg>
       </button>
     </div>
     <button class="cmd-trigger" type="button" data-act="openCommandPalette" data-args="[]" aria-label="Tìm kiếm và đi nhanh">
-      <span style="display:inline-flex;align-items:center;gap:8px"><svg class="ic" width="15" height="15"><use href="#ic-search"/></svg>Tìm &amp; Đi nhanh…</span>
+      <span class="u-iflex-g8"><svg class="ic" width="15" height="15"><use href="#ic-search"/></svg>Tìm &amp; Đi nhanh…</span>
       <kbd class="key">Ctrl K</kbd>
     </button>
     <nav class="nav" id="nav" aria-label="Điều hướng chính"></nav>
     <div class="side-foot">
       <button class="chat-btn" id="chatToggle" type="button" data-act="openChat" data-args="[]">
-        <span style="display:inline-flex;align-items:center;gap:8px"><svg class="ic" width="16" height="16"><use href="#ic-chat"/></svg>Tin nhắn</span>
-        <span class="badge" id="chatBadge" style="display:none">0</span>
+        <span class="u-iflex-g8"><svg class="ic" width="16" height="16"><use href="#ic-chat"/></svg>Tin nhắn</span>
+        <span class="badge u-hide" id="chatBadge">0</span>
       </button>
-      <div class="who" style="margin-top:12px">
+      <div class="who u-mt-12">
         <div class="avatar" id="meAv">–</div>
-        <div style="flex:1;min-width:0"><b id="meName">–</b><small id="meRole">–</small></div>
+        <div class="u-flex-1-min0"><b id="meName">–</b><small id="meRole">–</small></div>
+        <button class="icon-ghost u-hide" id="lockBtn" type="button" data-act="lockScreenNow" data-args="[]" title="Khóa màn hình (Phím L)" aria-label="Khóa màn hình nhanh">
+          <svg class="ic" width="16" height="16"><use href="#ic-lock"/></svg>
+        </button>
         <button class="icon-ghost" type="button" data-act="openShortcutsModal" data-args="[]" title="Phím tắt bàn phím (?)" aria-label="Phím tắt bàn phím">
           <svg class="ic" width="16" height="16"><use href="#ic-kbd"/></svg>
         </button>
       </div>
-      <button class="btn sm wide" type="button" style="margin-top:10px" data-act="logout" data-args="[]"><svg class="ic" width="15" height="15"><use href="#ic-logout"/></svg>Đăng xuất</button>
+      <button class="btn sm wide u-mt-10" type="button" data-act="logout" data-args="[]"><svg class="ic" width="15" height="15"><use href="#ic-logout"/></svg>Đăng xuất</button>
     </div>
   </aside>
   <header class="mobile-top" id="mobileTop" aria-label="Thanh công cụ di động"></header>
   <main id="main" tabindex="-1"></main>
   <nav class="mobile-nav" id="mnav" aria-label="Điều hướng di động"></nav>
-  <button class="quick-fab" id="quickAddFab" type="button" data-act="openQuickAdd" data-args="[]" aria-label="Ghi nhanh giao dịch" title="Ghi nhanh" style="display:none">
+  <button class="quick-fab u-hide" id="quickAddFab" type="button" data-act="openQuickAdd" data-args="[]" aria-label="Ghi nhanh giao dịch" title="Ghi nhanh">
     <svg class="ic" width="21" height="21"><use href="#ic-plus"/></svg>
   </button>
   <button class="chat-fab" id="chatFab" type="button" data-act="openChat" data-args="[]" aria-label="Tin nhắn">
     <svg class="ic" width="22" height="22"><use href="#ic-chat"/></svg>
-    <span class="badge" id="chatBadgeFab" style="display:none">0</span>
+    <span class="badge u-hide" id="chatBadgeFab">0</span>
   </button>
 </div>
 
 <div id="modalRoot"></div>
 <div id="chatRoot"></div>
+<div id="pinLockRoot" aria-live="assertive"></div>
 <div id="toastRoot" role="status" aria-live="polite"></div>
 
-<script type="module">
-  /* ===== V4 · [K1] Adapter Firebase v2 ===== */
-  // Kết nối thật vào Firebase Realtime Database — giữ nguyên 100% firebaseConfig
-  // và API cũ (doc().set/get/delete, collection().onSnapshot), đồng thời bổ sung
-  // update, transaction, multi, onConnection, serverOffset, FIREBASE_READY.
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
-  import { getDatabase, ref, set, get, remove, onValue, update, runTransaction }
-    from "https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js";
-
-  const firebaseConfig = {
-    apiKey: "AIzaSyDkVBjLD4FVKWL2wkAeM48Q-8PKJVV1c6c",
-    authDomain: "money-3273d.firebaseapp.com",
-    databaseURL: "https://money-3273d-default-rtdb.firebaseio.com",
-    projectId: "money-3273d",
-    storageBucket: "money-3273d.firebasestorage.app",
-    messagingSenderId: "798055443947",
-    appId: "1:798055443947:web:440305518c32c609f2fdae",
-    measurementId: "G-C27MKKBNPL"
-  };
-
-  try {
-    const app = initializeApp(firebaseConfig);
-    const rtdb = getDatabase(app);
-    let _offset = 0;
-    let _connected = true;
-
-    onValue(ref(rtdb, '.info/serverTimeOffset'), s => {
-      const v = s.val();
-      _offset = typeof v === 'number' && Number.isFinite(v) ? v : 0;
-    }, () => {});
-
-    onValue(ref(rtdb, '.info/connected'), s => {
-      _connected = !!s.val();
-    }, () => {});
-
-    window.FIREBASE_STORE = {
-      doc(path){
-        const r = ref(rtdb, path);
-        return {
-          async set(data){ await set(r, data); },
-          async get(){ const snap = await get(r); return { exists: snap.exists(), data: snap.val() }; },
-          async delete(){ await remove(r); },
-          async update(part){ await update(r, part); },
-          async transaction(fn){
-            const res = await runTransaction(r, fn, { applyLocally: false });
-            return {
-              committed: !!res.committed,
-              exists: res.snapshot ? res.snapshot.exists() : false,
-              data: res.snapshot ? res.snapshot.val() : null
-            };
-          }
-        };
-      },
-      collection(path){
-        const r = ref(rtdb, path);
-        return {
-          onSnapshot(cb, errCb){
-            return onValue(r, snap => {
-              const val = snap.val() || {};
-              cb({ docs: Object.entries(val).map(([id, data]) => ({ id, data })) });
-            }, err => { if (errCb) errCb(err); });
-          }
-        };
-      },
-      async multi(map){
-        await update(ref(rtdb), map);
-      },
-      onConnection(cb){
-        return onValue(ref(rtdb, '.info/connected'), s => cb(!!s.val()), () => cb(false));
-      },
-      isConnected(){ return _connected; },
-      serverOffset(){ return _offset; }
-    };
-    window.FIREBASE_READY = Promise.resolve(true);
-  } catch (err) {
-    console.error('Firebase init failed:', err);
-    window.FIREBASE_ERROR = err;
-    window.FIREBASE_READY = Promise.resolve(false);
-  }
-  /* ===== /V4 ===== */
-</script>
-<script src="m.js?v=13" defer></script>
-<script>
-  /* ===== V4/V6 · [11.1] Chỉ nạp selftest.js khi URL có ?selftest=1 ===== */
-  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('selftest') === '1') {
-    window.addEventListener('DOMContentLoaded', function(){
-      var s = document.createElement('script');
-      s.src = 'selftest.js?v=13';
-      document.body.appendChild(s);
-    });
-  }
-</script>
+<script type="module" src="js/firebase-init.js?v=25"></script>
+<script src="js/security-guard.js?v=25" defer></script>
+<script src="js/crypto-fallback.js?v=25" defer></script>
+<script src="js/rust-bridge.js?v=25" defer></script>
+<script src="js/m.js?v=25" defer></script>
+<script src="js/selftest-boot.js?v=25" defer></script>
 
 </body>
 </html>

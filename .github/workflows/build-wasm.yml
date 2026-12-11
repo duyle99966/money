@@ -1,0 +1,73 @@
+name: Build Rust WASM, Test & Deploy Pages
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust & wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Run Rust unit tests
+        working-directory: backend/rust-core
+        run: cargo test
+      - name: Build money_core.wasm
+        working-directory: backend/rust-core
+        run: cargo build --target wasm32-unknown-unknown --release
+      - name: Stage wasm artifact
+        run: |
+          mkdir -p frontend/wasm
+          cp backend/rust-core/target/wasm32-unknown-unknown/release/money_core.wasm frontend/wasm/money_core.wasm
+          printf '{"compiled":true,"compiler":"rustc-wasm32-unknown-unknown"}\n' > frontend/wasm/manifest.json
+          ls -lh frontend/wasm/money_core.wasm
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run all verification suites
+        run: node backend/scripts/run-tests.mjs
+      - name: Upload compiled WASM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: money-core-wasm
+          path: frontend/wasm/
+
+  deploy:
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore compiled WASM into frontend/wasm
+        uses: actions/download-artifact@v4
+        with:
+          name: money-core-wasm
+          path: frontend/wasm
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload frontend/ artifact for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './frontend'
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
